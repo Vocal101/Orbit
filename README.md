@@ -26,7 +26,7 @@ Install Orbit on this Windows x64 PC from https://github.com/Vocal101/Orbit/rele
 
 ## Night Shift
 
-**Give your spare tokens a job before your usage window resets.** Pick the projects you trust, set a bedtime and a wake-up time, and let your signed-in agents work through the queue. In the morning, review each result and export the patches you want.
+**Give your spare tokens a job before your usage window resets.** Pick the projects you trust, set a bedtime and a wake-up time, and let your signed-in agents work through the queue. In the morning, [review and apply the patches](#apply-night-shift-changes) you want.
 
 | A night with Orbit | What happens |
 | --- | --- |
@@ -37,7 +37,16 @@ Install Orbit on this Windows x64 PC from https://github.com/Vocal101/Orbit/rele
 
 **Leaving a session unfinished?** Open its details and choose **Send to Night Shift**. Check the project, edit the remaining steps and remove any private context before adding it to the queue.
 
-**Reviewing a shift?** Orbit flags tasks that changed the same files. **Review patch** shows additions, deletions and whether the patch applies cleanly. Applying a patch updates the original working folder only after confirmation. **Discard patch** is reversible. [Review and requeue guide](docs/GUIDE.md#morning-briefing-and-patch-review)
+### Apply Night Shift changes
+
+Night Shift works in separate copies. **Mark reviewed** clears the briefing and keeps your patches in **Run history**. It doesn’t apply any changes.
+
+1. Open **Overview → Morning briefing → Review overnight work**. For an older night, open **Night Shift → Run history** and select the entry under **Agent runs** by date and time. The entry uses the first task’s title.
+2. In **Run details**, choose **Review all patches**. Orbit 1.8.1 and later can review earlier runs while their working copies are still available. Only tasks that changed files produce patches.
+3. Check the destination folders. Click a file count to inspect the diff. Orbit preselects completed patches that apply cleanly and don’t share files with another pending patch. Uncheck any you want to leave for later.
+4. Click **Apply all patches** or **Apply selected** to confirm. This updates your local files. Run your tests, then stage, commit and push the changes you want to publish.
+
+**If a patch needs individual review**, go back to **Run details**, expand the numbered task and scroll below its report. Choose **Review patch → Apply patch → Confirm apply** for a clean patch, or **Export Git patch** to resolve conflicts manually. This is also the workflow in Orbit 1.8.0. [More about review and requeueing](docs/GUIDE.md#morning-briefing-and-patch-review)
 
 ### A longer queue in a few clicks
 

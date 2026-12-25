@@ -4,14 +4,17 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { testsReported } from '../nightshift/lib/review.mjs'
+import { applySelected, testsReported } from '../nightshift/lib/review.mjs'
 import { snapshot } from '../nightshift/lib/snapshot.mjs'
 import { handoff } from '../ui/handoff.js'
 
 test('session handoff uses the closest eligible project and keeps context editable', () => {
   const session = { cwd: 'C:/Work/Demo/src', title: 'Update the theme', branch: 'feature' }
   const detail = {
-    tasks: [{ title: 'Already done', status: 'completed' }, { title: 'Test contrast', status: 'pending' }],
+    tasks: [
+      { title: 'Already done', status: 'completed' },
+      { title: 'Test contrast', status: 'pending' },
+    ],
     events: [{ title: 'Added theme controls' }],
   }
   const projects = [
@@ -33,6 +36,12 @@ test('test notes distinguish skips, failures and missing results', () => {
   assert.equal(testsReported({ notes: 'Tests failed' }), 'Failures reported')
   assert.equal(testsReported({ note: 'Tests not run' }), 'Skipped or incomplete')
   assert.equal(testsReported({ done: 'Wrote more tests' }), 'Unknown')
+  assert.equal(testsReported({ done: 'Run these tests and expect PASS.' }), 'Unknown')
+  assert.equal(testsReported({ notes: 'No failing test or bug exists.' }), 'Unknown')
+  assert.equal(
+    testsReported({ note: 'Tests previously passed.', done: 'Could not run anything.' }),
+    'Skipped or incomplete',
+  )
 })
 
 test('finished batches support safe review, shared files and one persistent answer per task', async (t) => {
@@ -93,6 +102,14 @@ test('finished batches support safe review, shared files and one persistent answ
   assert.deepEqual(inspection.rows[0].files, ['example.txt', 'new file.txt'])
   const preview = await call('preview')
   assert.equal(preview.issue, '')
+  const blocked = await call('previewAll')
+  assert.match(blocked[0].issue, /Shares files with task 2/)
+  assert.match(blocked[1].issue, /Unfinished/)
+  assert.ok(blocked.every((p) => !p.hash))
+  await assert.rejects(
+    call('applySelected', 0, { selection: [{ index: 0, hash: preview.hash }] }),
+    /Shares files/,
+  )
   assert.match(preview.diff, /\+result 0/)
   assert.match(preview.diff, /\+new content/)
   assert.doesNotMatch(preview.diff, /\.env|DONE.md/)
@@ -137,4 +154,118 @@ test('finished batches support safe review, shared files and one persistent answ
   assert.ok(restart.savedNight().runs[0].reviewed)
   assert.equal(state.runs[0].decisions[0], 'Applied')
   assert.equal(state.runs[0].answers[1], 'Keep it.')
+})
+
+test('bulk review checks the whole selection before writing and records results per folder', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'orbit-bulk-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4 }))
+  process.env.ORBIT_HOME = dir
+  delete process.env.NIGHTSHIFT_HOME
+  const home = join(dir, 'nightshift')
+  const folder = join(home, 'runs', 'bulk-run')
+  const projects = ['Alpha', 'Beta'].map((name) => {
+    const path = join(dir, name)
+    fs.mkdirSync(path)
+    return { id: 'project-' + name, name, path, findings: [], recent: [] }
+  })
+  const owners = [projects[0], projects[0], projects[1]]
+  const targets = owners.map((project, i) => join(project.path, i + '.txt'))
+  const reset = () => targets.forEach((file) => fs.writeFileSync(file, 'original\n'))
+  const read = () => targets.map((file) => fs.readFileSync(file, 'utf8').trim())
+  reset()
+  const copies = []
+  const batches = owners.map((project, i) => {
+    const item = {
+      id: 'task-' + i,
+      project: project.id,
+      path: project.path,
+      name: project.name,
+      text: 'Change ' + i,
+    }
+    const batch = join(folder, 'batch-' + i)
+    const output = join(batch, 'output', '2026-12-25')
+    const copy = join(output, 'task')
+    const { base } = snapshot(project, copy)
+    copies.push(join(copy, i + '.txt'))
+    fs.writeFileSync(copies[i], 'new ' + i + '\n')
+    fs.mkdirSync(join(copy, '.sleepytoken'))
+    fs.writeFileSync(join(copy, '.sleepytoken', 'TASK.md'), item.text)
+    fs.writeFileSync(join(copy, '.sleepytoken', 'DONE.md'), 'Tests passed')
+    fs.writeFileSync(join(output, 'tasks.json'), JSON.stringify([{ status: 'done', dir: copy }]))
+    return { items: [item], folder: batch, bases: { [project.id]: base }, finished: 1 }
+  })
+  const run = {
+    id: 'bulk-run',
+    items: batches.flatMap((b) => b.items),
+    batches,
+    folder,
+    finished: 3,
+    reviewed: 4,
+    status: 'Needs review',
+    options: {},
+  }
+  const saved = {
+    settings: { roots: projects.map((p) => p.path), tasks: [], autoQueue: false, hidden: [], exclude: [] },
+    scan: { projects, finished: 1 },
+    sweeps: [],
+    runs: [run],
+  }
+  const workspace = join(home, 'workspace.json')
+  fs.writeFileSync(workspace, JSON.stringify(saved))
+  const { night } = await import('../lib/night.mjs?bulk')
+  const preview = () => night({ op: 'previewAll', id: run.id })
+  const apply = (selection) => night({ op: 'applySelected', id: run.id, selection })
+  const rows = await preview()
+  assert.deepEqual(
+    rows.map((p) => p.issue),
+    ['', '', ''],
+  )
+  const all = rows.map(({ index, hash }) => ({ index, hash }))
+  await assert.rejects(apply([]), /Select patches/)
+  await assert.rejects(apply([all[0], all[0]]), /Selection changed/)
+  await assert.rejects(apply([{ index: 0 }]), /Review the patches/)
+  await assert.rejects(apply([{ index: -1, hash: all[0].hash }]), /number/)
+  const file = join(copies[0], '..', 'shared')
+  const directory = join(copies[1], '..', 'shared')
+  fs.writeFileSync(file, 'a file')
+  fs.mkdirSync(directory)
+  fs.writeFileSync(join(directory, 'child.txt'), 'nested')
+  const conflict = await preview()
+  assert.match(conflict[0].issue, /Shares files with task 2/)
+  assert.match(conflict[1].issue, /Shares files with task 1/)
+  fs.unlinkSync(file)
+  fs.unlinkSync(join(directory, 'child.txt'))
+  fs.rmdirSync(directory)
+  fs.writeFileSync(copies[2], 'not reviewed\n')
+  await assert.rejects(apply(all), /Task 3 .*changed/)
+  assert.deepEqual(read(), ['original', 'original', 'original'])
+  fs.writeFileSync(copies[2], 'new 2\n')
+  fs.writeFileSync(targets[2], 'local\n')
+  assert.match((await preview())[2].issue, /cleanly/)
+  await assert.rejects(apply(all), /Task 3 .*cleanly/)
+  assert.deepEqual(read(), ['original', 'original', 'local'])
+  reset()
+
+  // Simulate a concurrent edit after the first folder has been written.
+  const partial = await applySelected(saved, run, all, () =>
+    fs.writeFileSync(targets[2], 'concurrent edit\n'),
+  )
+  assert.deepEqual(partial.applied, [0, 1])
+  assert.match(partial.error, /Beta/)
+  assert.deepEqual(run.decisions, { 0: 'Applied', 1: 'Applied' })
+  assert.deepEqual(read(), ['new 0', 'new 1', 'concurrent edit'])
+  reset()
+
+  const pending = apply(all.slice(0, 2))
+  await assert.rejects(apply([all[1]]), /being applied/)
+  assert.deepEqual((await pending).result.applied, [0, 1])
+  assert.deepEqual(read(), ['new 0', 'new 1', 'original'])
+  assert.deepEqual(JSON.parse(fs.readFileSync(workspace)).runs[0].decisions, { 0: 'Applied', 1: 'Applied' })
+  await assert.rejects(apply(all), /Selection changed/)
+  assert.deepEqual(
+    (await preview()).map((p) => p.index),
+    [2],
+  )
+  await night({ op: 'decide', id: run.id, index: 2, choice: 'discard' })
+  assert.deepEqual(await preview(), [])
 })

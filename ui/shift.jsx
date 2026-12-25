@@ -138,7 +138,7 @@ function Toggle({ on, onClick, label }) {
     </button>
   )
 }
-function Modal({ title, children, wide = false, back }) {
+function Modal({ title, children, wide = false, back, locked = false }) {
   const ref = useRef(),
     { close, msg } = useApp()
   useEffect(() => {
@@ -149,20 +149,20 @@ function Modal({ title, children, wide = false, back }) {
     <dialog
       className={wide ? 'wide' : ''}
       ref={ref}
-      onCancel={close}
+      onCancel={locked ? (e) => e.preventDefault() : close}
       onClick={(e) => {
-        if (e.target === ref.current) close()
+        if (!locked && e.target === ref.current) close()
       }}
     >
       <div>
         <div className="modalhead line">
           {back && (
-            <Icon title="Back" onClick={back}>
+            <Icon title="Back" disabled={locked} onClick={back}>
               <ChevronLeft />
             </Icon>
           )}
           <h2>{title}</h2>
-          <Icon cls="end" title="Close" onClick={close}>
+          <Icon cls="end" title="Close" disabled={locked} onClick={close}>
             <X />
           </Icon>
         </div>
@@ -252,7 +252,7 @@ export function Night() {
       set(d)
     } else if (d.rev) set((old) => old && { ...old, progress: d.progress })
   }
-  async function act(action, options) {
+  async function act(action, options, onError = toast) {
     try {
       const d = await api(action, options)
       update(d)
@@ -264,12 +264,13 @@ export function Night() {
         action === 'skipNight' ||
         action === 'answer' ||
         action === 'decide' ||
+        action === 'applySelected' ||
         action === 'reviewed'
       )
         orbit.refresh()
       return d
     } catch (e) {
-      toast(e.message)
+      onError(e.message)
       return null
     }
   }
@@ -366,6 +367,7 @@ export function Night() {
     review: Review,
     suggestions: Suggestions,
     run: Run,
+    bulk: BulkReview,
     agents: AgentsDialog,
   }[modal?.type]
   return (
@@ -2505,6 +2507,48 @@ function Answer({ task, current, index }) {
   )
 }
 
+function PatchDiff({ preview }) {
+  return (
+    <>
+      <ul className="diff-files">
+        {preview.files.map((f) => (
+          <li key={f.name}>
+            <span>{f.name}</span>
+            {f.add === '-' ? (
+              <small>Binary</small>
+            ) : (
+              <b>
+                <ins>+{f.add}</ins> <del>−{f.del}</del>
+              </b>
+            )}
+          </li>
+        ))}
+      </ul>
+      {preview.diff && (
+        <pre className="diff" tabIndex={0} aria-label="Patch diff">
+          {preview.diff.split('\n').map((line, i) => (
+            <span
+              key={i}
+              className={
+                /^diff --git |^@@/.test(line)
+                  ? 'hunk'
+                  : line.startsWith('+')
+                    ? 'addition'
+                    : line.startsWith('-')
+                      ? 'deletion'
+                      : ''
+              }
+            >
+              {line}
+              {'\n'}
+            </span>
+          ))}
+        </pre>
+      )}
+    </>
+  )
+}
+
 function PatchReview({ current, index, row, item, download }) {
   const { act, toast } = useApp()
   const id = current.id
@@ -2577,41 +2621,7 @@ function PatchReview({ current, index, row, item, download }) {
       {preview && !decision && (
         <>
           <p className="nsPath">{item.path}</p>
-          <ul className="diff-files">
-            {preview.files.map((f) => (
-              <li key={f.name}>
-                <span>{f.name}</span>
-                {f.add === '-' ? (
-                  <small>Binary</small>
-                ) : (
-                  <b>
-                    <ins>+{f.add}</ins> <del>−{f.del}</del>
-                  </b>
-                )}
-              </li>
-            ))}
-          </ul>
-          {preview.diff && (
-            <pre className="diff" tabIndex={0} aria-label="Patch diff">
-              {preview.diff.split('\n').map((line, i) => (
-                <span
-                  key={i}
-                  className={
-                    /^diff --git |^@@/.test(line)
-                      ? 'hunk'
-                      : line.startsWith('+')
-                        ? 'addition'
-                        : line.startsWith('-')
-                          ? 'deletion'
-                          : ''
-                  }
-                >
-                  {line}
-                  {'\n'}
-                </span>
-              ))}
-            </pre>
-          )}
+          <PatchDiff preview={preview} />
           {preview.issue ? (
             <p className="warning" role="alert">
               {preview.issue}
@@ -2650,10 +2660,182 @@ function PatchReview({ current, index, row, item, download }) {
   )
 }
 
+function BulkReview() {
+  const {
+    modal: { id, items },
+    show,
+    act,
+  } = useApp()
+  const [patches, setPatches] = use(null)
+  const [selected, select] = use(null)
+  const [expanded, expand] = use(null)
+  const [error, fail] = use('')
+  const [busy, setBusy] = use(false)
+  const [result, setResult] = use(null)
+  const [attempt, retry] = use(0)
+  const back = () => show({ type: 'run', id })
+  useEffect(() => {
+    let active = true
+    setPatches(null)
+    fail('')
+    expand(null)
+    api('previewAll', { id })
+      .then((rows) => {
+        if (!active) return
+        const eligible = rows.filter((p) => !p.issue).map((p) => p.index)
+        select((previous) => (previous === null ? eligible : previous.filter((i) => eligible.includes(i))))
+        setPatches(rows)
+      })
+      .catch((e) => {
+        if (active) fail(e.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [id, attempt])
+
+  const chosen = patches?.filter((p) => !p.issue && selected.includes(p.index)) || []
+  const files = chosen.reduce((sum, p) => sum + p.files.length, 0)
+  const folders = new Set(chosen.map((p) => items[p.index].path)).size
+  const count = chosen.length
+  const skipped = patches?.filter((p) => p.issue).length
+  async function apply() {
+    if (!count || busy) return
+    setBusy(true)
+    const selection = chosen.map(({ index, hash }) => ({ index, hash }))
+    const response = await act('applySelected', { id, selection }, fail)
+    if (response) setResult(response.result)
+    setBusy(false)
+  }
+  return (
+    <Modal title="Review all patches" wide back={back} locked={busy}>
+      {result ? (
+        <section role="status">
+          <h3>
+            {result.applied.length} of {count} {count === 1 ? 'patch' : 'patches'} applied
+          </h3>
+          {result.error && <p className="warning">{result.error}</p>}
+          {result.applied.map((i) => (
+            <p key={i}>
+              ✓ Task {i + 1} · {items[i].name} · {items[i].text.slice(0, 90)}
+            </p>
+          ))}
+          <p>
+            Check your working folders and run tests before committing. Orbit hasn’t staged or pushed
+            anything.
+          </p>
+          <button className="nsBtn primary" onClick={back}>
+            Back to run
+          </button>
+        </section>
+      ) : error ? (
+        <>
+          <p role="alert" className="warning">
+            {error}
+          </p>
+          <button className="nsBtn" onClick={() => retry((n) => n + 1)}>
+            Recheck patches
+          </button>
+        </>
+      ) : !patches ? (
+        <p role="status">Checking patches against your current files…</p>
+      ) : (
+        <section className="bulk-review">
+          <div className="line actions">
+            <strong aria-live="polite">
+              {count} of {patches.length} selected · {files} {files === 1 ? 'file' : 'files'}
+            </strong>
+            {patches.length > skipped && (
+              <button
+                className="text end"
+                disabled={busy}
+                onClick={() => select(count ? [] : patches.filter((p) => !p.issue).map((p) => p.index))}
+              >
+                {count ? 'Clear selection' : 'Select all eligible'}
+              </button>
+            )}
+          </div>
+          <p>
+            Expand a task to check its diff. Confirming updates the selected working folders. Nothing is
+            committed or pushed.
+          </p>
+          {!!skipped && (
+            <p className="warning">
+              {skipped} {skipped === 1 ? 'patch needs' : 'patches need'} individual review in Run details.
+            </p>
+          )}
+          {patches.map((p) => {
+            const i = p.index,
+              item = items[i]
+            return (
+              <div key={i} className="bulk-entry">
+                <div className="bulk-row">
+                  <input
+                    type="checkbox"
+                    aria-label={'Select task ' + (i + 1)}
+                    disabled={busy || !!p.issue}
+                    checked={selected.includes(i)}
+                    onChange={(e) => select(e.target.checked ? [...selected, i] : remove(selected, i))}
+                  />
+                  <div>
+                    <strong>
+                      Task {i + 1} · {item.name}
+                    </strong>
+                    <p>{item.text}</p>
+                    <small>{item.path}</small>
+                    {p.issue ? (
+                      <p className="amber">{p.issue}</p>
+                    ) : (
+                      <small className={p.tests === 'Failures reported' ? 'amber' : ''}>
+                        Tests · {p.tests} (agent report)
+                      </small>
+                    )}
+                  </div>
+                  {!p.issue && (
+                    <button
+                      className="text"
+                      aria-expanded={expanded === i}
+                      onClick={() => expand(expanded === i ? null : i)}
+                    >
+                      {expanded === i
+                        ? 'Hide diff'
+                        : p.files.length + (p.files.length === 1 ? ' file' : ' files')}{' '}
+                      <ChevronDown />
+                    </button>
+                  )}
+                </div>
+                {expanded === i && <PatchDiff preview={p} />}
+              </div>
+            )
+          })}
+          <footer className="line actions">
+            <button className="ghost" onClick={back} disabled={busy}>
+              Back to run
+            </button>
+            {count > 0 && (
+              <small className="end">
+                {folders} {folders === 1 ? 'folder' : 'folders'}
+              </small>
+            )}
+            <button className="nsBtn primary" disabled={!count || busy} onClick={apply}>
+              {busy
+                ? 'Checking and applying…'
+                : count && count === patches.length
+                  ? 'Apply all patches (' + count + ')'
+                  : 'Apply selected (' + count + ')'}
+            </button>
+          </footer>
+        </section>
+      )}
+    </Modal>
+  )
+}
+
 function Run() {
   const {
       modal: { id },
       act,
+      show,
       toast,
       data,
     } = useApp(),
@@ -2661,6 +2843,7 @@ function Run() {
     [inspection, inspect] = use(),
     [problem, fail] = use('')
   const current = data.runs.find((x) => x.id === id)
+  const pending = inspection?.rows.filter((row, i) => row.files.length && !current?.decisions?.[i]).length
   useEffect(() => {
     if (!current?.finished) return
     let ignore = false
@@ -2773,6 +2956,22 @@ function Run() {
               {r.reason}
             </p>
           )}
+          {current?.finished &&
+            (pending > 0 ? (
+              <div className="line actions bulk-start">
+                <strong>
+                  {pending} {pending === 1 ? 'patch' : 'patches'} to review
+                </strong>
+                <button
+                  className="nsBtn primary end"
+                  onClick={() => show({ type: 'bulk', id, items: r.items })}
+                >
+                  <Layers /> Review all patches
+                </button>
+              </div>
+            ) : !inspection && !problem ? (
+              <p role="status">Checking for patches…</p>
+            ) : null)}
           {r.items.map((item, i) => {
             const t = r.tasks[i]
             const row = inspection?.rows[i]

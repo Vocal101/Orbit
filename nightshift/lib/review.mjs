@@ -1,4 +1,4 @@
-import path, { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { gitBytes } from './runner.mjs'
@@ -11,22 +11,35 @@ export function testsReported(task) {
   const lines = text.split(/\r?\n/).filter((l) => /\b(tests?|testing|pytest|vitest|jest|specs?)\b/i.test(l))
   const failed = lines.find((l) =>
     /\b(failed|failing|failures?|errors?)\b/i.test(
-      l.replace(/\b(?:0|no) (?:failed|failures?|errors?)\b/gi, ''),
+      l.replace(/\b(?:0|no) (?:(?:failed|failing) tests?|failed|failures?|errors?)\b/gi, ''),
     ),
   )
   if (failed) return 'Failures reported'
+  // Instructions like "expect PASS" and references to old passing fixtures
+  // aren't evidence that this attempt actually ran the tests.
   if (
+    /\b(could not run anything|never executed|no tests (?:were )?run)\b/i.test(text) ||
     lines.some((l) =>
-      /\b(not run|didn.t run|could not run|skipped|unable to run|not tested|not executed)\b/i.test(l),
+      /\b(not run|didn.t run|could not run|skipped|unable to run|not tested|not executed|did not run|not (?:actually )?been run)\b/i.test(
+        l,
+      ),
     )
   )
     return 'Skipped or incomplete'
-  if (lines.some((l) => /\b(pass(ed|ing)?|successful(ly)?|succeeded)\b/i.test(l))) return 'Passed'
+  if (
+    lines.some(
+      (l) =>
+        !/\b(expect(?:ed)?|should|would|previously)\b/i.test(l) &&
+        /\b(?:tests?|specs?|pytest|vitest|jest)\b.{0,50}\b(?:passed|succeeded|successful)\b|\bpassed (?:all )?(?:\d+ )?tests\b/i.test(
+          l,
+        ),
+    )
+  )
+    return 'Passed'
   return 'Unknown'
 }
 
-// Only read Git metadata once for each finished run. The actual bytes and
-// target are always checked again when opening or applying a patch.
+// Cache the overview, but recheck file ownership during bulk review and apply.
 const indexes = new WeakMap()
 async function indexRun(run) {
   const tasks = runReport(run).tasks
@@ -58,10 +71,20 @@ async function indexRun(run) {
     }
   }
   await Promise.all([inspect(), inspect(), inspect()])
-  for (const indices of owners.values()) {
-    if (indices.length < 2) continue
+  function overlap(indices, others) {
     for (const i of indices)
-      for (const j of indices) if (i !== j && !rows[i].overlaps.includes(j)) rows[i].overlaps.push(j)
+      for (const j of others) {
+        if (i === j) continue
+        if (!rows[i].overlaps.includes(j)) rows[i].overlaps.push(j)
+        if (!rows[j].overlaps.includes(i)) rows[j].overlaps.push(i)
+      }
+  }
+  for (const [file, indices] of owners) {
+    if (indices.length > 1) overlap(indices, indices)
+    // A new file and a new directory under the same name also conflict.
+    for (let dir = dirname(file); dir !== dirname(dir); dir = dirname(dir)) {
+      if (owners.has(dir)) overlap(indices, owners.get(dir))
+    }
   }
   return rows
 }
@@ -143,9 +166,9 @@ const applyArgs = ['apply', '--whitespace=nowarn', '--check']
 
 // Never accept a file path or diff from the browser. The hash binds approval
 // to the complete diff the user saw, including all new and deleted files.
-export async function previewPatch(state, run, i, approval) {
+async function preparePatch(state, run, i, approval, task) {
   const item = run.items[i]
-  const bytes = await runPatch(run, i)
+  const bytes = await runPatch(run, i, task)
   const hash = digest(bytes)
   if (approval !== undefined && hash !== approval) throw Error('Results changed. Review this patch again.')
   const stats = await gitBytes(run.folder, ['apply', '--numstat', '-z', '-'], bytes)
@@ -170,17 +193,14 @@ export async function previewPatch(state, run, i, approval) {
     )
       throw Error('Binary, link or unsupported file. Inspect the exported patch.')
     validateTarget(state, item, files)
-    if (approval !== undefined) {
-      if (run.decisions?.[i]) throw Error('Patch already reviewed.')
-      await gitBytes(item.path, [...applyArgs, '--apply', '-'], bytes)
-      return
-    }
+    if (approval !== undefined && run.decisions?.[i]) throw Error('Patch already reviewed.')
     await gitBytes(item.path, [...applyArgs, '-'], bytes)
   } catch (e) {
     issue = e.stderr ? 'Cannot apply cleanly. ' + e.stderr.toString().trim().slice(0, 300) : e.message
     if (approval !== undefined) throw Error(issue)
   }
   return {
+    bytes,
     hash,
     files,
     issue,
@@ -188,4 +208,86 @@ export async function previewPatch(state, run, i, approval) {
       ? ''
       : text.replace(/^GIT binary patch\n[\s\S]*?(?=^diff --git |(?![\s\S]))/gm, 'Binary content omitted\n'),
   }
+}
+
+export async function previewPatch(state, run, i, approval) {
+  const { bytes, ...preview } = await preparePatch(state, run, i, approval)
+  if (approval === undefined) return preview
+  validateTarget(state, run.items[i], preview.files)
+  await gitBytes(run.items[i].path, [...applyArgs, '--apply', '-'], bytes)
+}
+
+function individualReason(run, rows, index) {
+  const row = rows[index]
+  if (run.decisions?.[index]) return 'Already reviewed.'
+  if (row.unavailable || !row.files.length) return 'No available patch.'
+  if (row.status !== 'done') return 'Unfinished task. Review partial work individually.'
+  const shared = row.overlaps.filter((i) => !run.decisions?.[i])
+  if (shared.length)
+    return 'Shares files with ' + shared.map((i) => 'task ' + (i + 1)).join(', ') + '. Review individually.'
+  return ''
+}
+
+export async function previewAll(state, run) {
+  const { rows } = await inspectRun(run, true)
+  const tasks = runReport(run).tasks
+  const patches = []
+  for (const [index, row] of rows.entries()) {
+    if (run.decisions?.[index] || (!row.files.length && !row.unavailable)) continue
+    const entry = { index, tests: row.tests, issue: individualReason(run, rows, index) }
+    patches.push(entry)
+    if (entry.issue) continue
+    try {
+      const { hash, files, diff, issue } = await preparePatch(state, run, index, undefined, tasks[index])
+      if (issue) entry.issue = issue
+      else Object.assign(entry, { hash, files, diff })
+    } catch (e) {
+      entry.issue = e.message
+    }
+  }
+  return patches
+}
+
+// Rebuild every selected patch and check every destination before writing.
+// Git applies a single combined patch per folder. Persist each folder's
+// decisions immediately so a later I/O error never loses earlier results.
+export async function applySelected(state, run, selection, save) {
+  const { rows } = await inspectRun(run, true)
+  const tasks = runReport(run).tasks
+  const groups = new Map()
+  for (const { index, hash } of selection) {
+    const item = run.items[index]
+    try {
+      const reason = individualReason(run, rows, index)
+      if (reason) throw Error(reason)
+      const { bytes, files } = await preparePatch(state, run, index, hash, tasks[index])
+      const key = norm(item.path)
+      if (!groups.has(key)) groups.set(key, { item, indices: [], files: [], parts: [] })
+      const group = groups.get(key)
+      group.indices.push(index)
+      group.files.push(...files)
+      group.parts.push(bytes)
+    } catch (e) {
+      throw Error('Task ' + (index + 1) + ' · ' + e.message)
+    }
+  }
+  for (const group of groups.values()) {
+    validateTarget(state, group.item, group.files)
+    group.bytes = Buffer.concat(group.parts)
+    await gitBytes(group.item.path, [...applyArgs, '-'], group.bytes)
+  }
+  const applied = []
+  for (const { item, indices, files, bytes } of groups.values()) {
+    try {
+      validateTarget(state, item, files)
+      await gitBytes(item.path, [...applyArgs, '--apply', '-'], bytes)
+      run.decisions ||= {}
+      for (const index of indices) run.decisions[index] = 'Applied'
+      applied.push(...indices)
+      save()
+    } catch (e) {
+      return { applied, error: item.name + ' · ' + (e.stderr?.toString().trim() || e.message).slice(0, 300) }
+    }
+  }
+  return { applied }
 }
