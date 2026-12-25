@@ -794,8 +794,8 @@ function Settings() {
       <section className="card inset">
         <h2>Quit Orbit</h2>
         <p>
-          Closing this window leaves the local server running. Quitting Orbit leaves your agent sessions and
-          Nightshift runs untouched.
+          Closing the window keeps Night Shift running. Finish or stop any Night Shift run before quitting
+          Orbit. Your separate terminal sessions stay open.
         </p>
         <button
           className="btn"
@@ -912,6 +912,7 @@ function App() {
     refresh()
     const id = setInterval(refresh, 4000)
     function shortcut(e) {
+      if (document.querySelector('.shift dialog[open]')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         modal({ type: 'search' })
@@ -924,7 +925,7 @@ function App() {
       window.removeEventListener('keydown', shortcut)
     }
   }, [])
-  const model = useMemo(() => data && prepare(data, pins), [data?.sessions, pins, data?.night?.scanned])
+  const model = useMemo(() => data && prepare(data, pins), [data?.sessions, pins, data?.night?.rev])
   const series = useMemo(
     () => model && stats(model.all, span, model.providers, metric),
     [model, span, metric],

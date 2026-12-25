@@ -748,8 +748,7 @@ button.session:hover {
   color: #a6a7b9;
 }
 .source,
-.foldericon,
-.rank {
+.foldericon {
   display: grid;
   place-items: center;
   flex: none;
@@ -1025,71 +1024,11 @@ p.inset {
 .window .muted {
   font-size: 12px;
 }
-.banner {
-  flex: none;
-  border-radius: 16px;
-  padding: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 194px;
-  background-size: 100% auto;
-  background-position: 50% 43%;
-}
-.banner:before {
-  background: linear-gradient(90deg, #13132bd6, transparent);
-  border-radius: inherit;
-}
-.banner p {
-  margin: 5px 0;
-  color: #ddd9fa;
-}
-.banner h2 {
-  font-size: 27px;
-}
-.switchrow,
-.queue {
-  padding: 16px var(--pad);
-}
-.switchrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #b9bccb;
-  padding-top: 0;
-  font-size: 13px;
-}
 input[type='checkbox'] {
   accent-color: var(--violet);
   width: 16px;
   height: 16px;
   flex: none;
-}
-.queue strong {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: 1.55;
-}
-.rank {
-  width: 26px;
-  height: 26px;
-  color: #bbb0df;
-  border-radius: 7px;
-}
-.review {
-  display: grid;
-  gap: 10px;
-  margin: 18px 0;
-  padding: 15px;
-  line-height: 1.5;
-  font-size: 13px;
-  background: var(--bg);
-  border-radius: 10px;
-  overflow-wrap: anywhere;
-}
-.review small {
-  display: block;
-  white-space: pre-wrap;
 }
 .error {
   color: #f39a87;
@@ -1284,9 +1223,6 @@ dialog.drawer {
   margin: 15px 0 20px;
   flex-wrap: nowrap;
   cursor: pointer;
-}
-.banner {
-  background-position: 50% 27%;
 }
 .choices button {
   padding: 17px 10px;
@@ -1583,12 +1519,6 @@ pre {
   }
   .toolbar .select {
     max-width: 100%;
-  }
-  .banner {
-    padding: 23px;
-    align-items: flex-start;
-    flex-direction: column;
-    background-size: cover;
   }
   .nightcard .art {
     min-height: 145px;

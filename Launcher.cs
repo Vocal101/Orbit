@@ -8,7 +8,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Orbit")]
 [assembly: AssemblyDescription("Local AI workspace")]
 [assembly: AssemblyProduct("Orbit")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 static class Launcher {
     // Unpack once per build, independent of the location of Orbit.exe.

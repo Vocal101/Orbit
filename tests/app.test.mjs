@@ -45,7 +45,6 @@ test('isolated app supports provider snapshots, limits, local-only requests and 
     ORBIT_PORT: String(port),
     CLAUDE_CONFIG_DIR: dir,
     CODEX_HOME: dir,
-    NIGHTSHIFT_APP: dir,
     NIGHTSHIFT_HOME: dir,
   }
   const child = spawn(process.execPath, ['server.mjs'], {

@@ -29,8 +29,7 @@ test(
       ORBIT_PORT: String(port),
       CLAUDE_CONFIG_DIR: join(dir, '.claude'),
       CODEX_HOME: join(dir, '.codex'),
-      NIGHTSHIFT_APP: join(dir, 'Nightshift'),
-      NIGHTSHIFT_HOME: join(dir, 'night-data'),
+      NIGHTSHIFT_ROOT: join(dir, 'demo'),
     }
     // .NET's special-folder API reads the Windows profile, ignoring a test
     // LOCALAPPDATA override. Isolate the launcher's extraction directory too.
@@ -65,13 +64,34 @@ test(
     })
     const s = await until((v) => v.hook === 'off')
     assert.equal(s.store, home)
-    assert.equal(s.night.available, false)
+    assert.equal(s.night.available, true)
+    assert.equal(s.night.engine, true)
+
+    const night = async (op, extra) => api('night', { op, ...extra })
+    const workspace = await night('state')
+    assert.equal(workspace.store, join(home, 'nightshift'))
+    assert.equal(workspace.scan.projects.length, 0)
+    fs.mkdirSync(env.NIGHTSHIFT_ROOT)
+    fs.writeFileSync(join(env.NIGHTSHIFT_ROOT, 'index.html'), '<p>Hello</p>')
+    fs.writeFileSync(join(env.NIGHTSHIFT_ROOT, 'notes.md'), '- [ ] Write a guide')
+    await night('settings', { version: workspace.version, patch: { codex: false, claude: false } })
+    await night('sweep')
+    const indexed = await until((v) => v.night.projects.length === 1)
+    assert.equal(indexed.night.queue.length, 1)
+    assert.equal((await night('state')).scan.projects[0].findings[0].title, 'Write a guide')
     assert.equal(s.sessions.length, 0)
     assert.equal((await api('hook', { enable: true })).hook, 'on')
     const { statusLine } = JSON.parse(fs.readFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), 'utf8'))
     const [, runtime, script] = statusLine.command.match(/^"([^"]+)" "([^"]+)"$/)
     assert(resolve(runtime).startsWith(home))
     assert(resolve(script).startsWith(home))
+    const engine = spawnSync(resolve(runtime, '../nightshift/bin/sleepytoken.exe'), ['--version'], {
+      env,
+      windowsHide: true,
+      encoding: 'utf8',
+    })
+    assert.equal(engine.status, 0, engine.stderr)
+    assert.match(engine.stdout, /sleepytoken/)
     const payload = JSON.stringify({
       session_id: 'private-id',
       rate_limits: {

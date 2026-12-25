@@ -5,7 +5,7 @@ import http from 'node:http'
 import { Worker } from 'node:worker_threads'
 import { spawn } from 'node:child_process'
 import { json, normal, tidy } from './lib/logs.mjs'
-import { night, savedNight } from './lib/night.mjs'
+import { night, savedNight, initNight, canQuit } from './lib/night.mjs'
 
 const root = import.meta.dirname,
   home = os.homedir(),
@@ -117,7 +117,7 @@ function folder(p) {
   )
   return path.resolve(p)
 }
-async function api(b) {
+async function api(b, res) {
   if (b.action === 'state') {
     if (!state) return { loading: true, problem }
     return {
@@ -135,7 +135,7 @@ async function api(b) {
     valid(Object.hasOwn(details, b.id), 'Session not found.')
     return details[b.id]
   }
-  if (b.action === 'night') return night(b)
+  if (b.action === 'night') return night(b,res)
   if (b.action === 'hook') {
     valid(
       connected() === (b.enable ? 'off' : 'on'),
@@ -198,6 +198,8 @@ async function api(b) {
     return native(exe, args, { cwd, env, windowsHide: false })
   }
   if (b.action === 'shutdown') {
+    valid(canQuit(), 'Stop the active Night Shift run before quitting Orbit.')
+    server.close()
     setTimeout(() => process.exit(), 350)
     return { ok: true }
   }
@@ -225,9 +227,11 @@ const server = http.createServer(async (req, res) => {
       req.setEncoding('utf8')
       for await (const chunk of req) {
         body += chunk
-        valid(body.length < 50000)
+        valid(body.length < 1500000)
       }
-      return send(200, await api(JSON.parse(body)))
+      const result = await api(JSON.parse(body), res)
+      if (!res.writableEnded) send(200, result)
+      return
     }
     const file = req.url === '/' ? 'index.html' : req.url.slice(1)
     const mime = {
@@ -263,6 +267,7 @@ server.on('error', async (e) => {
   process.exitCode = 1
 })
 server.listen(port, '127.0.0.1', () => {
+  initNight()
   index()
   console.log(origin)
   if (opening) open()

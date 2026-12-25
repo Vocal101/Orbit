@@ -1,0 +1,1738 @@
+import { useState as use, useEffect, useRef, createContext, useContext } from 'react'
+import { useApp as useOrbit, key, Logo } from './shared'
+import {
+  LayoutGrid,
+  ScanLine,
+  History,
+  Settings,
+  Plus,
+  RefreshCw,
+  Check,
+  GripVertical,
+  Search,
+  Square,
+  ChevronDown,
+  ChevronRight,
+  ChevronLeft,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpToLine,
+  X,
+  Folder,
+  FolderOpen,
+  Sparkles,
+  Play,
+  Trash2,
+  Pencil,
+  LoaderCircle,
+  EyeOff,
+  Undo2,
+  ListOrdered,
+  Moon,
+  ExternalLink,
+  ChartNoAxesCombined,
+  Gamepad2,
+  Inbox,
+  Code2,
+  Mail,
+  Globe,
+  Orbit,
+  Layers,
+  Blocks,
+  Server,
+  Terminal,
+  Boxes,
+  AudioLines,
+  Laptop,
+  Compass,
+  Database,
+  AppWindow,
+  Download,
+  Activity,
+  Grip,
+} from 'lucide-react'
+import { orderProjects, queue, candidate } from '../nightshift/lib/plan.mjs'
+import './shift.css'
+
+const Context = createContext()
+const useApp = () => useContext(Context)
+const date = (n) =>
+  new Date(n).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+function ago(ts) {
+  if (!ts) return 'Never'
+  const n = (Date.now() - ts) / 60000
+  return n < 1
+    ? 'Just now'
+    : n < 60
+      ? Math.floor(n) + 'm ago'
+      : n < 1440
+        ? Math.floor(n / 60) + 'h ago'
+        : Math.floor(n / 1440) + 'd ago'
+}
+const remove = (arr, id) => arr.filter((x) => x !== id)
+const move = (arr, from, to) => {
+  const a = [...arr]
+  a.splice(to, 0, ...a.splice(from, 1))
+  return a
+}
+async function api(action, extra = {}) {
+  const response = await fetch('/api', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Orbit': '1' },
+    body: JSON.stringify({ action: 'night', op: action, ...extra }),
+  })
+  if (response.ok && action === 'patch') return response.blob()
+  const data = await response.json()
+  if (!response.ok) throw Error(data.error)
+  return data
+}
+function Icon({ title, children, onClick, cls = '', ...props }) {
+  return (
+    <button
+      aria-label={title}
+      title={title}
+      type="button"
+      className={'nsIcon ' + cls}
+      onClick={onClick}
+      {...props}
+    >
+      {children}
+    </button>
+  )
+}
+function Toggle({ on, onClick, label }) {
+  return (
+    <button
+      type="button"
+      className={'toggle ' + (on ? 'on' : '')}
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={onClick}
+    >
+      <i />
+    </button>
+  )
+}
+function Modal({ title, children, wide = false, back }) {
+  const ref = useRef(),
+    { close, msg } = useApp()
+  useEffect(() => {
+    ref.current.showModal()
+    return () => ref.current?.close()
+  }, [])
+  return (
+    <dialog
+      className={wide ? 'wide' : ''}
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <div>
+        <div className="modalhead line">
+          {back && (
+            <Icon title="Back" onClick={back}>
+              <ChevronLeft />
+            </Icon>
+          )}
+          <h2>{title}</h2>
+          <Icon cls="end" title="Close" onClick={close}>
+            <X />
+          </Icon>
+        </div>
+        <div className="body">{children}</div>
+        {msg && (
+          <div role="status" className="nsToast">
+            {msg}
+          </div>
+        )}
+      </div>
+    </dialog>
+  )
+}
+const colors = ['#b697ff', '#61d8b2', '#72b6ff', '#f3ae72', '#e390c9', '#67d6ea', '#ee8a91']
+const glyphs = [
+  Gamepad2,
+  ChartNoAxesCombined,
+  Mail,
+  Layers,
+  Globe,
+  Orbit,
+  Blocks,
+  Terminal,
+  Boxes,
+  AudioLines,
+  Laptop,
+  Compass,
+  Database,
+  AppWindow,
+  Code2,
+  Server,
+]
+function mark(p) {
+  const n = p?.name?.toLowerCase() || ''
+  const fixed = [
+    /game|arena|play|studio/,
+    /stock|finance|trade/,
+    /mail/,
+    /platform|brand/,
+    /site|web/,
+    /node|lib/,
+    /sdk/,
+  ].findIndex((r) => r.test(n))
+  const idx = fixed < 0 ? parseInt(p?.id?.slice(-4) || 'f', 16) : fixed
+  return [glyphs[idx % glyphs.length], colors[idx % colors.length]]
+}
+function ProjectIcon({ p, small }) {
+  const [I, c] = mark(p)
+  return (
+    <span className={small ? 'mini' : 'pic'} style={{ '--c': c }}>
+      <I />
+    </span>
+  )
+}
+function Brand({ name }) {
+  return <Logo id={name} />
+}
+const agentName = (a) => (a === 'claude' ? 'Claude Code' : 'Codex')
+const nav = [
+  ['Projects', LayoutGrid],
+  ['Findings', Inbox],
+  ['Run history', History],
+]
+export function Night() {
+  const orbit = useOrbit()
+  const [failure, fail] = use('')
+  const [data, set] = use(),
+    [tab, setTab] = use('Projects'),
+    [modal, openDialog] = use(null),
+    [msg, notify] = use(''),
+    [offline, setOffline] = use(false)
+  function show(m) {
+    notify('')
+    openDialog(m)
+  }
+  const ref = useRef(0),
+    timer = useRef()
+  function toast(text) {
+    notify(text)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => notify(''), 3800)
+  }
+  function update(d) {
+    if (d.settings) {
+      ref.current = d.rev
+      set(d)
+    } else if (d.rev) set((old) => old && { ...old, progress: d.progress })
+  }
+  async function act(action, options) {
+    try {
+      const d = await api(action, options)
+      update(d)
+      if (action === 'start' || action === 'settings' || action === 'stop') orbit.refresh()
+      return d
+    } catch (e) {
+      toast(e.message)
+      return null
+    }
+  }
+  const save = (patch) => act('settings', { patch, version: data.version })
+  const close = () => show(null)
+  function go(page) {
+    setTab(page)
+    close()
+    window.scrollTo({ top: 0 })
+  }
+  useEffect(() => {
+    let end = false,
+      timeout
+    async function poll() {
+      let delay = 2600
+      try {
+        const d = await api('state', { rev: ref.current })
+        if (end) return
+        if (d.settings && ref.current && d.rev < ref.current) ref.current = 0
+        update(d)
+        setOffline(false)
+        if (d.progress || d.checking) delay = 550
+      } catch (e) {
+        fail(e.message)
+        setOffline(true)
+        ref.current = 0
+      }
+      if (!end) timeout = setTimeout(poll, delay)
+    }
+    poll()
+    return () => {
+      end = true
+      clearTimeout(timeout)
+      clearTimeout(timer.current)
+    }
+  }, [])
+  useEffect(() => {
+    if (!data || !orbit.nightPath) return
+    const p = orderProjects(data).find((p) => key(p.path) === key(orbit.nightPath))
+    if (p) show({ type: 'task', project: p.id })
+    else toast('This project is no longer in the latest sweep.')
+    orbit.clearNightPath()
+  }, [data, orbit.nightPath])
+  if (!data)
+    return (
+      <div className="shift">
+        <p role="status">{offline ? failure || 'Reopen Orbit to reconnect.' : 'Opening Night Shift…'}</p>
+      </div>
+    )
+  const s = data.settings,
+    projects = orderProjects(data),
+    plan = queue(data, projects),
+    findings = projects.flatMap((p) => p.findings),
+    count = findings.filter((f) => !f.dismissed).length
+  const active = data.runs.find((r) => !r.finished)
+  const ctx = {
+    data,
+    s,
+    save,
+    act,
+    toast,
+    msg,
+    tab,
+    go,
+    modal,
+    show,
+    close,
+    projects,
+    plan,
+    findings,
+    count,
+    active,
+  }
+  const Dialog = {
+    settings: SettingsDialog,
+    report: SweepReport,
+    task: Task,
+    project: Project,
+    edit: EditFinding,
+    review: Review,
+    run: Run,
+    agents: AgentsDialog,
+  }[modal?.type]
+  return (
+    <Context.Provider value={ctx}>
+      <div className="shift">
+        <div className="top">
+          <div className="frame line">
+            <div className="shifttabs" role="navigation" aria-label="Night Shift">
+              {nav.map(([n, I]) => (
+                <button
+                  key={n}
+                  aria-label={n}
+                  aria-current={tab === n ? 'page' : undefined}
+                  onClick={() => go(n)}
+                >
+                  <I />
+                  {n}
+                  {n === 'Findings' && count > 0 && <span className="badge">{count}</span>}
+                  {n === 'Run history' && active && <i className="nsDot" />}
+                </button>
+              ))}
+            </div>
+            <div className="end line tools">
+              <button className="connection" onClick={() => show({ type: 'agents' })}>
+                <i className={'nsDot ' + (offline ? 'off' : '')} />
+                {offline ? 'Offline' : 'Agents'}
+              </button>
+              <Icon title="Night Shift settings" onClick={() => show({ type: 'settings' })}>
+                <Settings />
+              </Icon>
+            </div>
+          </div>
+        </div>
+        <div className="frame shiftcontent">
+          {offline && <div className="warning">Connection lost. Open Orbit again to reconnect.</div>}
+          {data.error && <div className="warning">{data.error}</div>}
+          {tab === 'Projects' && <Hero />}
+          {tab === 'Findings' && (
+            <div className="pageTitle">
+              <h1>Findings</h1>
+              <p>Check the source, edit a finding, or add it to your queue.</p>
+            </div>
+          )}
+          {tab === 'Run history' ? (
+            <HistoryPage />
+          ) : (
+            <div className="layout">
+              {tab === 'Projects' ? <Projects /> : <Findings />}
+              <div className="shiftSide">
+                <Queue />
+                <Agents />
+              </div>
+            </div>
+          )}
+        </div>
+        {Dialog && <Dialog key={modal.type + (modal.id || '')} />}
+        {msg && !modal && (
+          <div className="nsToast" role="status">
+            {msg}
+          </div>
+        )}
+      </div>
+    </Context.Provider>
+  )
+}
+function Hero() {
+  const { data, act, projects, show, count, toast } = useApp(),
+    { scan, progress: g } = data
+  return (
+    <section className="hero">
+      <h1>{g ? 'Sweeping projects…' : 'Overnight workspace'}</h1>
+      {g ? (
+        <p className="stats" aria-live="polite">
+          {g.total ? g.done + ' of ' + g.total + ' projects · ' : ''}
+          {g.phase}
+        </p>
+      ) : (
+        <div className="stats">
+          <span>{projects.length} projects</span>
+          <b />
+          <button onClick={() => show({ type: 'report' })}>{count} findings</button>
+          <b />
+          <span>Last sweep {scan.finished ? ago(scan.finished).toLowerCase() : 'pending'}</span>
+        </div>
+      )}
+      <div className="line heroActions">
+        {g ? (
+          <button className="nsBtn" onClick={() => act('cancel')}>
+            <Square />
+            Stop sweep
+          </button>
+        ) : (
+          <div className="split">
+            <button onClick={() => act('sweep')}>
+              <ScanLine />
+              Run sweep
+            </button>
+            <Icon title="Sweep settings" onClick={() => show({ type: 'settings' })}>
+              <ChevronDown />
+            </Icon>
+          </div>
+        )}
+        {scan.finished && (
+          <button className="ghost" onClick={() => show({ type: 'report' })}>
+            View report
+            <ChevronRight />
+          </button>
+        )}
+      </div>
+      {g && (
+        <div
+          className="progress"
+          style={{ width: (g.total ? Math.max(3, (g.done / g.total) * 90) : 3) + '%' }}
+        />
+      )}
+    </section>
+  )
+}
+function SearchBox({ value, change, placeholder, autoFocus }) {
+  return (
+    <div className="nsSearch line">
+      <Search />
+      <input
+        value={value}
+        autoFocus={autoFocus}
+        onChange={(e) => change(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+      />
+      {value && (
+        <Icon title="Clear search" onClick={() => change('')}>
+          <X />
+        </Icon>
+      )}
+    </div>
+  )
+}
+function Projects() {
+  const { projects, show, s, save, toast, data } = useApp(),
+    [search, setSearch] = use(''),
+    [open, setOpen] = use(false),
+    [drop, setDrop] = use(''),
+    [limit, more] = use(16)
+  const ids = projects.map((p) => p.id)
+  const rows = projects.filter((p) =>
+    (p.name + ' ' + p.lang + ' ' + p.path).toLowerCase().includes(search.toLowerCase()),
+  )
+  function rank(from, to) {
+    if (from !== to && from >= 0 && to >= 0) save({ manual: true, order: move(ids, from, to) })
+  }
+  return (
+    <section className="panel projectPanel">
+      <div className="line panelHead">
+        <h2>Project priorities</h2>
+        <div className="line end">
+          <div className="segments">
+            <button
+              className={!s.manual ? 'selected' : ''}
+              onClick={() => save({ manual: false })}
+              title="Rank by recent work, sessions and open items"
+            >
+              <Sparkles />
+              Auto
+            </button>
+            <button
+              className={s.manual ? 'selected' : ''}
+              onClick={() => save({ manual: true, order: s.order.length ? s.order : ids })}
+            >
+              <ListOrdered />
+              Manual
+            </button>
+          </div>
+          <Icon
+            title="Search projects"
+            cls={open ? 'lit' : ''}
+            onClick={() => {
+              setOpen(!open)
+              setSearch('')
+            }}
+          >
+            {open ? <X /> : <Search />}
+          </Icon>
+        </div>
+      </div>
+      {open && (
+        <div className="pad">
+          <SearchBox
+            value={search}
+            change={setSearch}
+            autoFocus
+            placeholder="Search by project, language or folder"
+          />
+        </div>
+      )}
+      {s.manual && (
+        <p className="manualHelp">
+          Drag a row to reorder. To set an exact rank, open a project and choose Edit project.
+        </p>
+      )}
+      <div className="tableHead row">
+        <span />
+        <span>Project</span>
+        <span>Findings</span>
+        <span title="Last 14 days of local edits, commits and sessions">
+          Activity <small>14d</small>
+        </span>
+        <span>Last active</span>
+        <span />
+      </div>
+      {rows.slice(0, limit).map((p) => {
+        const idx = ids.indexOf(p.id),
+          n = p.findings.filter((x) => !x.dismissed).length
+        const openP = () => show({ type: 'project', id: p.id })
+        return (
+          <div
+            key={p.id}
+            className={'row projectRow ' + (drop === p.id ? 'dragOver' : '')}
+            onClick={openP}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/plain', p.id)
+              e.dataTransfer.effectAllowed = 'move'
+            }}
+            onDragEnd={() => setDrop('')}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDrop(p.id)
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDrop('')
+              rank(ids.indexOf(e.dataTransfer.getData('text/plain')), idx)
+            }}
+          >
+            <button
+              className="nsRank"
+              onClick={openP}
+              aria-label={'Priority ' + (idx + 1) + ' · ' + p.name}
+              title="Drag to reorder or open to set rank"
+              onKeyDown={(e) => {
+                if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+                  e.preventDefault()
+                  rank(idx, Math.max(0, Math.min(ids.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1))))
+                }
+              }}
+            >
+              <GripVertical />
+              {idx + 1}
+            </button>
+            <button className="pname">
+              <ProjectIcon p={p} />
+              <span className="crop">
+                <strong>{p.name}</strong>
+                <small>
+                  {p.lang}
+                  {p.stale ? ' · Previous sweep' : ''}
+                </small>
+              </span>
+            </button>
+            <span>
+              <span className={'count ' + (!n ? 'zero' : '')}>{n || '–'}</span>
+            </span>
+            <span
+              className="spark"
+              title={p.activity.reduce((a, b) => a + b, 0) + ' edits, commits and sessions over 14 days'}
+            >
+              {p.activity.map((v, i) => (
+                <i
+                  key={i}
+                  style={
+                    v
+                      ? {
+                          height: 5 + 18 * Math.sqrt(v / Math.max(...p.activity)) + 'px',
+                          opacity: 0.55 + (0.45 * v) / Math.max(...p.activity),
+                        }
+                      : {}
+                  }
+                />
+              ))}
+            </span>
+            <time title={new Date(p.last).toLocaleString()}>{ago(p.last)}</time>
+            <ChevronRight />
+          </div>
+        )
+      })}
+      {!rows.length && (
+        <div className="nsEmpty">
+          {data.progress ? (
+            <>
+              <LoaderCircle className="spin" />
+              Scanning your folders…
+            </>
+          ) : search ? (
+            'No matching projects.'
+          ) : (
+            <button className="nsBtn" onClick={() => show({ type: 'settings' })}>
+              Choose project folders
+            </button>
+          )}
+        </div>
+      )}
+      <footer className="line">
+        {rows.length > limit ? (
+          <button className="ghost" onClick={() => more(limit + 25)}>
+            Show more projects
+            <ChevronDown />
+          </button>
+        ) : (
+          <span>{rows.length} projects</span>
+        )}
+        <button className="text end" onClick={() => show({ type: 'settings' })}>
+          <Plus />
+          Add folder
+        </button>
+      </footer>
+    </section>
+  )
+}
+function Queue() {
+  const { s, save, plan, projects, show, active } = useApp()
+  function toggle() {
+    save(s.autoQueue ? { autoQueue: false } : { autoQueue: true, skip: [] })
+  }
+  return (
+    <section className="panel nsQueue">
+      <div className="line panelHead">
+        <h2>Run queue</h2>
+        <span className="badge">{plan.length}</span>
+        <Icon title="Add task" cls="end plus" onClick={() => show({ type: 'task' })}>
+          <Plus />
+        </Icon>
+      </div>
+      <div className="line autofill">
+        <Sparkles />
+        Auto-fill from priorities
+        <Toggle on={s.autoQueue} onClick={toggle} label="Auto-fill from priorities" />
+      </div>
+      <div className="tasks">
+        {plan.map((t, i) => {
+          const p = projects.find((p) => p.id === t.project)
+          return (
+            <button key={t.id} className="task" onClick={() => show({ type: 'task', item: t, index: i })}>
+              <div className="taskTop">
+                <span className="tag" style={{ color: mark(p)[1] }}>
+                  <ProjectIcon p={p} small />
+                  {p?.name || 'New project'}
+                </span>
+                <Pencil />
+              </div>
+              <span className="brief">{t.text}</span>
+            </button>
+          )
+        })}
+      </div>
+      {!plan.length && <div className="nsEmpty">Add a task or choose a finding.</div>}
+      <div className="queueBottom">
+        {active ? (
+          <button className="nsBtn primary full" onClick={() => show({ type: 'run', id: active.id })}>
+            <Activity />
+            {active.status} · View run
+          </button>
+        ) : (
+          <button
+            className="nsBtn primary full"
+            onClick={() => show({ type: plan.length ? 'review' : 'task' })}
+          >
+            {plan.length ? (
+              <>
+                <Play fill="currentColor" />
+                Review run
+              </>
+            ) : (
+              <>
+                <Plus />
+                Add task
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+function AgentUsage({ agent }) {
+  const { data } = useOrbit()
+  const windows = (data.limits?.[agent.name] || []).filter(
+    (w) => w.reset > Date.now() && [300, 10080].includes(w.minutes),
+  )
+  if (windows.length)
+    return windows.map((w) => (
+      <span key={w.minutes} className="agentLimit">
+        {w.minutes === 300 ? '5h' : 'Weekly'} · {Math.round(100 - w.used)}% left · Resets {date(w.reset)}
+      </span>
+    ))
+  if (agent.left == null) return 'Usage unavailable.'
+  return (
+    Math.round(agent.left) + '% left at last report' + (agent.reset ? ' · Resets ' + date(agent.reset) : '')
+  )
+}
+function Agents({ detail = false }) {
+  const { data, act, show } = useApp()
+  return (
+    <section className={detail ? '' : 'panel agentbox'}>
+      <div className="panelHead line">
+        <h2>{detail ? 'Connections' : 'Agents'}</h2>
+        <Icon title="Refresh connections" cls="end" onClick={() => act('refresh')}>
+          <RefreshCw className={data.checking ? 'spin' : ''} />
+        </Icon>
+      </div>
+      {data.agents.map((a) => (
+        <div key={a.name}>
+          <button
+            className="nsAgent line"
+            onClick={() =>
+              detail ? !a.ready && a.installed && act('login', { agent: a.name }) : show({ type: 'agents' })
+            }
+          >
+            <Brand name={a.name} />
+            {agentName(a.name)}
+            <span className={'end line ' + (a.ready ? 'nsGreen' : 'amber')}>
+              <i className={'nsDot ' + (a.ready ? '' : 'off')} />
+              {a.ready ? 'Connected' : a.installed ? 'Sign in' : 'Not installed'}
+            </span>
+          </button>
+          {detail && (
+            <p className="agentDetail">
+              {a.version ? 'v' + a.version + ' · ' : ''}
+              {a.error ||
+                (!a.installed ? (
+                  'Install this CLI and restart Orbit.'
+                ) : a.ready ? (
+                  <AgentUsage agent={a} />
+                ) : (
+                  'Select Sign in to open the CLI login, then refresh.'
+                ))}
+            </p>
+          )}
+        </div>
+      ))}
+      {!data.agents.length && <p className="pad">Checking connections…</p>}
+    </section>
+  )
+}
+function AgentsDialog() {
+  return (
+    <Modal title="Coding agents">
+      <Agents detail />
+      <p>
+        Orbit uses your local CLI logins. An agent receives the task, its evidence and access to the project
+        copy when you start a run. Your plan’s usage limits and any paid overages apply.
+      </p>
+    </Modal>
+  )
+}
+function FindingRow({ p, f }) {
+  const { show, save, s, plan } = useApp()
+  const queued = plan.find((t) => t.id === f.id)
+  return (
+    <div className="finding">
+      <div className="line">
+        <span className="kind">{f.kind}</span>
+        <span className="nsMuted crop" title={f.source}>
+          {f.source}
+        </span>
+        <Icon cls="end" title="Edit finding" onClick={() => show({ type: 'edit', f })}>
+          <Pencil />
+        </Icon>
+        <Icon
+          title={f.dismissed ? 'Restore' : 'Dismiss'}
+          onClick={() =>
+            save({
+              dismissed: f.dismissed ? remove(s.dismissed, f.id) : [...s.dismissed, f.id],
+              tasks: removeTask(s.tasks, f.id),
+            })
+          }
+        >
+          {f.dismissed ? <Undo2 /> : <EyeOff />}
+        </Icon>
+      </div>
+      <div className="line findingText">
+        <span>{f.title}</span>
+        {!f.dismissed && (
+          <Icon
+            cls={'end ' + (queued ? 'lit' : 'plus')}
+            title={queued ? 'Edit queued task' : 'Queue finding'}
+            onClick={() =>
+              show({ type: 'task', item: queued || candidate(p, f), index: plan.indexOf(queued) })
+            }
+          >
+            {queued ? <Check /> : <Plus />}
+          </Icon>
+        )}
+      </div>
+    </div>
+  )
+}
+const removeTask = (arr, id) => arr.filter((t) => t.id !== id)
+function Findings() {
+  const { projects, findings, show } = useApp()
+  const [q, search] = use(''),
+    [kind, filter] = use('All sources'),
+    [hide, dismiss] = use(false),
+    [max, more] = use(45)
+  const groups = projects
+    .map((p) => ({
+      ...p,
+      show: p.findings.filter(
+        (f) =>
+          f.dismissed === hide &&
+          (kind === 'All sources' || f.kind === kind) &&
+          (p.name + ' ' + f.source + ' ' + f.title).toLowerCase().includes(q.toLowerCase()),
+      ),
+    }))
+    .filter((p) => p.show.length)
+  const count = groups.reduce((n, p) => n + p.show.length, 0)
+  let limit = max
+  return (
+    <section className="panel">
+      <div className="line filters">
+        <SearchBox value={q} change={search} placeholder="Search findings" />
+        <select aria-label="Filter by source" value={kind} onChange={(e) => filter(e.target.value)}>
+          {['All sources', ...new Set(findings.map((x) => x.kind))].map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+        <button className={'ghost ' + (hide ? 'lit' : '')} onClick={() => dismiss(!hide)}>
+          <EyeOff />
+          {hide ? 'Show open' : 'Dismissed'}
+        </button>
+      </div>
+      {groups.map((p) => {
+        const list = p.show.slice(0, Math.max(0, limit))
+        limit -= list.length
+        if (!list.length) return null
+        return (
+          <div key={p.id}>
+            <button className="line group" onClick={() => show({ type: 'project', id: p.id })}>
+              <ProjectIcon p={p} small />
+              {p.name}
+              <span className="badge">{p.show.length}</span>
+              <ChevronRight className="end" />
+            </button>
+            {list.map((f) => (
+              <FindingRow key={f.id} p={p} f={f} />
+            ))}
+          </div>
+        )
+      })}
+      {!count && <div className="nsEmpty">No matching findings.</div>}
+      {count > max && (
+        <footer>
+          <button className="text" onClick={() => more(max + 50)}>
+            Show more · {count - max} remaining
+          </button>
+        </footer>
+      )}
+    </section>
+  )
+}
+function EditFinding() {
+  const {
+      modal: { f },
+      s,
+      save,
+      close,
+    } = useApp(),
+    [text, edit] = use(f.title)
+  return (
+    <Modal title="Edit finding">
+      <label>
+        {f.source}
+        <textarea value={text} rows={6} maxLength={650} onChange={(e) => edit(e.target.value)} />
+      </label>
+      <p>Edits stay in Orbit. Any task you’ve manually queued keeps its own instructions.</p>
+      <footer>
+        <button
+          className="nsBtn primary"
+          disabled={!text.trim()}
+          onClick={async () => {
+            if (await save({ edit: { id: f.id, text } })) close()
+          }}
+        >
+          Save finding
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+function Project() {
+  const {
+    projects,
+    modal: { id },
+    s,
+    show,
+    save,
+    close,
+    act,
+  } = useApp()
+  const idx = projects.findIndex((p) => p.id === id),
+    p = projects[idx]
+  const [name, rename] = use(p?.name),
+    [notes, change] = use(p?.context),
+    [rank, prioritize] = use(idx + 1),
+    [edit, setEdit] = use(false)
+  if (!p) return <Modal title="Project unavailable">Refresh your project folders.</Modal>
+  const findings = p.findings.filter((f) => !f.dismissed)
+  async function submit() {
+    if (
+      await save({
+        meta: { id, name, notes },
+        ...(rank !== idx + 1
+          ? {
+              order: move(
+                projects.map((x) => x.id),
+                idx,
+                rank - 1,
+              ),
+              manual: true,
+            }
+          : {}),
+      })
+    ) {
+      setEdit(false)
+    }
+  }
+  return (
+    <Modal title={p.name} wide>
+      <div className="line nsPath">
+        <Folder />
+        <span>{p.path}</span>
+        <Icon title="Open folder" cls="end" onClick={() => act('open', { id })}>
+          <ExternalLink />
+        </Icon>
+      </div>
+      {edit ? (
+        <>
+          <div className="formrow">
+            <label>
+              Display name
+              <input maxLength={80} value={name} onChange={(e) => rename(e.target.value)} />
+            </label>
+            <label>
+              Priority
+              <select value={rank} onChange={(e) => prioritize(+e.target.value)}>
+                {projects.map((x, i) => (
+                  <option key={i} value={i + 1}>
+                    #{i + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            Instructions for agents
+            <textarea
+              rows={4}
+              maxLength={1200}
+              placeholder="Goals, constraints, or files to focus on"
+              value={notes}
+              onChange={(e) => change(e.target.value)}
+            />
+          </label>
+          <div className="line">
+            <button className="ghost" onClick={() => setEdit(false)}>
+              Cancel
+            </button>
+            <button className="nsBtn primary end" onClick={submit}>
+              Save changes
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="actions line">
+            <button className="nsBtn" onClick={() => setEdit(true)}>
+              <Pencil />
+              Edit project
+            </button>
+            <button
+              disabled={idx === 0}
+              className="nsBtn"
+              onClick={async () => {
+                if (
+                  await save({
+                    manual: true,
+                    order: move(
+                      projects.map((x) => x.id),
+                      idx,
+                      0,
+                    ),
+                  })
+                )
+                  prioritize(1)
+              }}
+            >
+              <ArrowUpToLine />
+              Make #1
+            </button>
+            <button className="nsBtn primary end" onClick={() => show({ type: 'task', project: id })}>
+              <Plus />
+              Add task
+            </button>
+          </div>
+          <p>
+            #{idx + 1} in {s.manual ? 'manual' : 'automatic'} order. Active {ago(p.last).toLowerCase()} with{' '}
+            {p.files} files indexed, {p.chats.length} recent session{p.chats.length === 1 ? '' : 's'} shown
+            and {p.changed} local changes.
+          </p>
+          {p.context && <p className="hint">{p.context}</p>}
+        </>
+      )}
+      {p.chats.length > 0 && (
+        <details open>
+          <summary>Recent requests</summary>
+          {p.chats.map((chat, i) => (
+            <div className="entry" key={i}>
+              <small>
+                {chat.agent} · {date(chat.ts)}
+              </small>
+              <p>{chat.goal}</p>
+            </div>
+          ))}
+        </details>
+      )}
+      {p.git && (
+        <details>
+          <summary>
+            Git · {p.branch || 'No branch'} ({p.changed} changes)
+          </summary>
+          {p.commits.map((c) => (
+            <p key={c.hash}>
+              {c.hash} · {c.subject}
+            </p>
+          ))}
+          {p.changes.map((c) => (
+            <div className="entry" key={c.file}>
+              {c.status} · {c.file}
+            </div>
+          ))}
+        </details>
+      )}
+      <details>
+        <summary>Recently edited files</summary>
+        {p.recent.map((c) => (
+          <div className="entry" key={c.file}>
+            {c.file} · {ago(c.ts)}
+          </div>
+        ))}
+      </details>
+      <details open>
+        <summary>{findings.length} open findings</summary>
+        {findings.map((f) => (
+          <FindingRow key={f.id} p={p} f={f} />
+        ))}
+      </details>
+      <footer>
+        <button
+          className="ghost"
+          onClick={async () => {
+            if (await save({ hidden: [...s.hidden, id] })) close()
+          }}
+        >
+          <EyeOff />
+          Hide project from sweeps
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+
+function Task() {
+  const { s, projects, plan, modal, save, close, toast } = useApp()
+  const t = modal.item,
+    idx = modal.index ?? -1,
+    exists = idx >= 0
+  const [project, pick] = use(t?.project ?? modal.project ?? projects[0]?.id ?? ''),
+    [text, change] = use(t?.text || ''),
+    [pos, position] = use(exists ? idx : 0)
+  async function submit(remove = false) {
+    const item = {
+      ...t,
+      id: t?.id || crypto.randomUUID(),
+      text,
+      project,
+      ...(t && t.project !== project ? { evidence: '', source: 'Manual' } : {}),
+    }
+    const patch = {}
+    if (remove) {
+      patch.tasks = removeTask(s.tasks, t.id)
+      patch.skip = [...s.skip, t.id]
+    } else if (pos !== (exists ? idx : 0)) {
+      const all = removeTask(plan, item.id)
+      all.splice(pos, 0, item)
+      patch.tasks = all
+      patch.autoQueue = false
+    } else {
+      const tasks = removeTask(s.tasks, item.id)
+      tasks.splice(pos, 0, item)
+      patch.tasks = tasks
+    }
+    if (await save(patch)) {
+      close()
+      toast(remove ? 'Removed from queue' : 'Task saved')
+    }
+  }
+  return (
+    <Modal title={exists ? 'Edit task' : 'Add task'}>
+      <div className="formrow">
+        <label>
+          Project
+          <select value={project} onChange={(e) => pick(e.target.value)}>
+            <option value="">New project</option>
+            {projects.map((p) => (
+              <option value={p.id} key={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Queue position
+          <select value={pos} onChange={(e) => position(+e.target.value)}>
+            {Array.from({ length: Math.min(plan.length + (exists ? 0 : 1), 12) }, (_, i) => (
+              <option value={i} key={i}>
+                #{i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label>
+        Task instructions
+        <textarea
+          autoFocus
+          rows={5}
+          value={text}
+          maxLength={2000}
+          onChange={(e) => change(e.target.value)}
+          placeholder="What should the agent do?"
+        />
+      </label>
+      {t?.evidence && project === t.project && (
+        <div className="hint">
+          <small>Source · {t.source}</small>
+          <p>{t.evidence}</p>
+        </div>
+      )}
+      <p>
+        {pos !== (exists ? idx : 0)
+          ? 'Setting a position saves this queue in manual order.'
+          : t?.auto
+            ? 'Saving pins this task ahead of automatic suggestions.'
+            : 'Pinned tasks run before automatic suggestions.'}
+      </p>
+      <footer className="line">
+        {exists && (
+          <button className="ghost" onClick={() => submit(true)}>
+            <Trash2 />
+            Remove
+          </button>
+        )}
+        <button className="nsBtn primary end" disabled={!text.trim()} onClick={() => submit()}>
+          {exists ? 'Save task' : 'Add to queue'}
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+function SettingsDialog() {
+  const { s, save, data, act, show, close, toast } = useApp()
+  const [roots, paths] = use(s.roots.join('\n')),
+    [ignore, exclude] = use(s.exclude.join('\n')),
+    [opts, change] = use({
+      days: s.days,
+      seconds: s.seconds,
+      n: s.n,
+      codex: s.codex,
+      claude: s.claude,
+      hidden: s.hidden,
+    })
+  const put = (k, v) => change({ ...opts, [k]: v })
+  const lines = (t) =>
+    t
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  async function submit(run) {
+    if (await save({ ...opts, roots: lines(roots), exclude: lines(ignore) })) {
+      close()
+      if (run) act('sweep')
+      else toast('Preferences saved')
+    }
+  }
+  return (
+    <Modal title="Workspace settings" wide>
+      <label>
+        Project folders <small>One local folder per line</small>
+        <textarea rows={3} value={roots} onChange={(e) => paths(e.target.value)} />
+      </label>
+      <label>
+        Excluded folders
+        <textarea
+          rows={2}
+          value={ignore}
+          onChange={(e) => exclude(e.target.value)}
+          placeholder="Optional local paths, one per line"
+        />
+      </label>
+      <div className="formrow three">
+        <label>
+          Sweep budget
+          <select value={opts.seconds} onChange={(e) => put('seconds', +e.target.value)}>
+            {[30, 60, 120, 300, 600].map((x) => (
+              <option key={x} value={x}>
+                {x < 60 ? '30 seconds' : x / 60 + ' min'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Session history
+          <select value={opts.days} onChange={(e) => put('days', +e.target.value)}>
+            {[7, 14, 21, 30, 60, 90].map((n) => (
+              <option key={n} value={n}>
+                {n} days
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Auto-fill up to
+          <select value={opts.n} onChange={(e) => put('n', +e.target.value)}>
+            {Array.from({ length: 12 }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {i + 1} task{i ? 's' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {['codex', 'claude'].map((a) => (
+        <div className="line preference" key={a}>
+          <Brand name={a} />
+          {agentName(a)} session excerpts
+          <Toggle on={opts[a]} label={agentName(a) + ' sessions'} onClick={() => put(a, !opts[a])} />
+        </div>
+      ))}
+      <p>
+        Sweeps stay local. Recent session excerpts are matched by working folder or project name. A sweep ends
+        early when it finishes. Auto ranking favors recent activity, repeated sessions, pending changes and
+        open findings.
+      </p>
+      {opts.hidden.length > 0 && (
+        <details>
+          <summary>Hidden projects ({opts.hidden.length})</summary>
+          {opts.hidden.map((id) => (
+            <div className="line entry" key={id}>
+              {data.scan.projects.find((p) => p.id === id)?.name || id}
+              <button className="text end" onClick={() => put('hidden', remove(opts.hidden, id))}>
+                Restore
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      {s.skip.length > 0 && (
+        <button
+          className="text"
+          onClick={() => {
+            save({ skip: [] })
+            toast('Suggestions restored')
+          }}
+        >
+          Restore skipped suggestions
+        </button>
+      )}
+      <footer className="line wrap">
+        <button className="ghost" onClick={() => act('open', { id: 'store' })}>
+          <FolderOpen />
+          Data folder
+        </button>
+        <button className="nsBtn end" onClick={() => submit(false)}>
+          Save
+        </button>
+        <button disabled={!!data.progress} className="nsBtn primary" onClick={() => submit(true)}>
+          Save & sweep
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+function exportReport(r, projects, s) {
+  const safe = (x) =>
+    String(x)
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/[\\`*_[\]<>#!|]/g, '\\$&')
+  const lines = [
+    '# Orbit · Night Shift project sweep',
+    '',
+    new Date(r.finished).toLocaleString(),
+    '',
+    r.projects +
+      ' projects, ' +
+      r.files +
+      ' files read, ' +
+      r.sessions +
+      ' recent sessions and ' +
+      r.count +
+      ' findings.',
+    '',
+    'Projects are in ' +
+      (s.manual ? 'manual' : 'automatic') +
+      ' priority order. Session requests may already be complete.',
+    '',
+  ]
+  for (const issue of r.issues) lines.push('- ' + safe(issue))
+  projects.forEach((p, i) => {
+    lines.push(
+      '',
+      '## ' + (i + 1) + '. ' + safe(p.name),
+      '',
+      safe(p.path),
+      '',
+      p.lang + ' · Last active ' + date(p.last) + ' · ' + p.changed + ' local changes',
+      '',
+    )
+    if (p.context) lines.push(safe(p.context), '')
+    if (p.commits.length) lines.push('Last commit · ' + safe(p.commits[0].subject), '')
+    if (p.recent.length)
+      lines.push(
+        'Recently edited · ' +
+          p.recent
+            .slice(0, 4)
+            .map((x) => safe(x.file))
+            .join(', '),
+        '',
+      )
+    if (p.chats.length) lines.push('Latest ' + p.chats[0].agent + ' request · ' + safe(p.chats[0].goal), '')
+    for (const f of p.findings)
+      lines.push(
+        '- ' + (f.dismissed ? '[x] Dismissed · ' : '[ ] ') + safe(f.title) + ' (' + safe(f.source) + ')',
+      )
+    if (!p.findings.length) lines.push('No findings.')
+  })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown' }))
+  a.download = 'Nightshift-sweep-' + new Date(r.finished).toISOString().slice(0, 10) + '.md'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+function SweepReport() {
+  const { modal, data, go, findings, projects, s, show } = useApp(),
+    r = modal.report || data.sweeps[0]
+  const latest = r.start === data.sweeps[0].start
+  return (
+    <Modal title="Sweep report">
+      <p>
+        {date(r.finished)} · Finished in {Math.max(1, Math.round((r.finished - r.start) / 1000))} seconds
+      </p>
+      <h3>
+        {r.count} findings across {r.projects} projects
+      </h3>
+      <p>
+        {r.added} new findings from {r.files.toLocaleString()} files and {r.sessions} matched sessions.
+      </p>
+      {latest && (
+        <>
+          <h3>Top priorities</h3>
+          {projects.slice(0, 3).map((p) => (
+            <button
+              key={p.id}
+              className="line historyItem"
+              onClick={() => show({ type: 'project', id: p.id })}
+            >
+              <ProjectIcon p={p} />
+              <span className="crop">
+                <strong>{p.name}</strong>
+                <small>
+                  {p.changed ? p.changed + ' local changes · ' : ''}
+                  {p.recent[0]?.file || p.commits[0]?.subject || p.lang}
+                </small>
+              </span>
+              <ChevronRight className="end" />
+            </button>
+          ))}
+        </>
+      )}
+      {latest && (
+        <details>
+          <summary>Findings by source</summary>
+          {[...new Set(findings.map((f) => f.kind))].map((k) => (
+            <div className="line entry" key={k}>
+              {k}
+              <strong className="end">{findings.filter((f) => f.kind === k).length}</strong>
+            </div>
+          ))}
+        </details>
+      )}
+      {r.issues.length > 0 && (
+        <div className="hint">
+          <h3>Coverage notes</h3>
+          {r.issues.map((i, k) => (
+            <p key={k}>{i}</p>
+          ))}
+        </div>
+      )}
+      <p>
+        Session excerpts and checklist items are leads. Check the original source to confirm the work is still
+        open.
+      </p>
+      <footer>
+        {latest && (
+          <button
+            className="nsBtn"
+            title="Includes local paths and session excerpts"
+            onClick={() => exportReport(r, projects, s)}
+          >
+            <Download />
+            Save Markdown
+          </button>
+        )}
+        <button className="nsBtn primary" onClick={() => go('Findings')}>
+          Browse current findings
+          <ChevronRight />
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+function Review() {
+  const { data, plan, projects, act, show, toast, active } = useApp()
+  const [selection, choose] = use(null),
+    [version] = use(data.version),
+    [minutes, duration] = use(120),
+    [limit, cap] = use(45),
+    [reserve, keep] = use(15),
+    [at, time] = use(''),
+    [busy, pending] = use(false)
+  const ready = data.agents.filter((a) => a.ready).map((a) => a.name)
+  const chosen = selection ? selection.filter((a) => ready.includes(a)) : ready
+  const changed = version !== data.version
+  async function start() {
+    if (busy || changed) return
+    pending(true)
+    const d = await act('start', {
+      version,
+      preview: plan,
+      options: { agents: chosen, minutes, limit, reserve, at },
+    })
+    pending(false)
+    if (d?.started) {
+      await act('state')
+      show({ type: 'run', id: d.started })
+    }
+  }
+  return (
+    <Modal title="Review run" wide>
+      <p>
+        {plan.length} task{plan.length === 1 ? '' : 's'} in priority order. Agents can work in parallel and
+        hand off at a usage limit.
+      </p>
+      <ol className="preview">
+        {plan.map((t, i) => {
+          const p = projects.find((x) => x.id === t.project)
+          return (
+            <li key={i}>
+              <strong>{p?.name || 'New project'}</strong>
+              <p>{t.text}</p>
+              {(t.evidence || p?.context) && (
+                <details>
+                  <summary>Context sent to agents</summary>
+                  <p>{p?.context}</p>
+                  <p>{t.evidence}</p>
+                </details>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+      <h3>Use agents</h3>
+      <div className="line wrap">
+        {data.agents.map((a) => (
+          <button
+            key={a.name}
+            className={'nsBtn ' + (chosen.includes(a.name) ? 'checked' : '')}
+            disabled={!a.ready}
+            onClick={() => choose(chosen.includes(a.name) ? remove(chosen, a.name) : [...chosen, a.name])}
+          >
+            <Brand name={a.name} />
+            {agentName(a.name)}
+            {chosen.includes(a.name) ? <Check /> : a.ready ? '' : ' · Offline'}
+          </button>
+        ))}
+        <button className="text end" onClick={() => show({ type: 'agents' })}>
+          Manage
+        </button>
+      </div>
+      <div className="formrow">
+        <label>
+          Start
+          <select
+            value={at ? 'later' : 'now'}
+            onChange={(e) => time(e.target.value === 'now' ? '' : '23:00')}
+          >
+            <option value="now">Now</option>
+            <option value="later">Later today or tomorrow</option>
+          </select>
+        </label>
+        {at && (
+          <label>
+            Next local time
+            <input type="time" value={at} onChange={(e) => time(e.target.value)} />
+          </label>
+        )}
+        <label>
+          Duration (min)
+          <input
+            type="number"
+            min="1"
+            max="1440"
+            value={minutes || ''}
+            onChange={(e) => duration(+e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="formrow">
+        <label>
+          Minutes per agent turn
+          <input type="number" min="1" max="720" value={limit || ''} onChange={(e) => cap(+e.target.value)} />
+        </label>
+        <label>
+          Codex reserve (%)
+          <input type="number" min="0" max="99" value={reserve} onChange={(e) => keep(+e.target.value)} />
+        </label>
+      </div>
+      <div className="hint">
+        <strong>Review before starting</strong>
+        <p>
+          Project copies are prepared now. Agents process the tasks and files through your signed-in accounts.
+          Use trusted projects only. File filters and reported usage reserves can miss sensitive data or
+          overages. Claude has file tools only. Codex can run sandboxed commands.
+        </p>
+        <p>
+          Results stay in a separate working folder for review. Keep this PC awake and plugged in. You can
+          close the window while Orbit runs in the background.
+        </p>
+      </div>
+      {changed && (
+        <p className="warning">
+          The queue changed. Close this review and reopen it to confirm the updated tasks.
+        </p>
+      )}
+      {!data.engine && <p className="warning">Local engine is missing.</p>}
+      <footer className="line">
+        <button
+          className="nsBtn primary end"
+          onClick={start}
+          disabled={changed || !plan.length || busy || !chosen.length || !data.engine || !!active}
+        >
+          <Play />
+          {at ? 'Schedule run' : 'Start run'}
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+function HistoryPage() {
+  const { data, show, go } = useApp()
+  return (
+    <>
+      <div className="pageTitle">
+        <h1>Run history</h1>
+        <p>Track agent work and revisit previous sweeps.</p>
+      </div>
+      <section className="panel history">
+        <div className="panelHead">
+          <h2>Agent runs</h2>
+        </div>
+        {!data.runs.length && (
+          <div className="nsEmpty">
+            <Moon />
+            Your first run will appear here.
+            <button className="text" onClick={() => go('Projects')}>
+              Review your queue
+            </button>
+          </div>
+        )}
+        {data.runs.map((r) => (
+          <button className="historyItem" key={r.id} onClick={() => show({ type: 'run', id: r.id })}>
+            <Play />
+            <span className="crop">
+              <strong>{r.first}</strong>
+              <small>
+                {date(r.started)} · {r.count} tasks · {r.options.agents.map(agentName).join(', ')}
+              </small>
+            </span>
+            <span className="end">{r.status}</span>
+            <ChevronRight />
+          </button>
+        ))}
+      </section>
+      <section className="panel history">
+        <div className="panelHead">
+          <h2>Project sweeps</h2>
+        </div>
+        {data.sweeps.map((r) => (
+          <button className="historyItem" key={r.start} onClick={() => show({ type: 'report', report: r })}>
+            <ScanLine />
+            <span>
+              <strong>{date(r.finished)}</strong>
+              <small>
+                {r.projects} projects · {r.count} findings
+              </small>
+            </span>
+            <span className="end">{Math.max(1, Math.round((r.finished - r.start) / 1000))}s</span>
+            <ChevronRight />
+          </button>
+        ))}
+      </section>
+    </>
+  )
+}
+function Run() {
+  const {
+      modal: { id },
+      act,
+      toast,
+      data,
+    } = useApp(),
+    [r, set] = use()
+  const current = data.runs.find((x) => x.id === id)
+  useEffect(() => {
+    let done = false
+    const get = () =>
+      api('report', { id })
+        .then((x) => !done && set(x))
+        .catch(() => {})
+    get()
+    const t = setInterval(get, 2200)
+    return () => {
+      done = true
+      clearInterval(t)
+    }
+  }, [id])
+  async function download(index) {
+    try {
+      const blob = await api('patch', { id, index })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = 'nightshift-' + id + '-' + index + '.patch'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+    } catch (e) {
+      toast(e.message)
+    }
+  }
+  return (
+    <Modal title="Run details" wide>
+      {r && (
+        <>
+          <div className="line actions">
+            <h3>{r.status}</h3>
+            <button className="nsBtn end" onClick={() => act('open', { id })}>
+              <FolderOpen />
+              Results
+            </button>
+            {!current?.finished && (
+              <button
+                className="nsBtn"
+                disabled={r.status === 'Stopping'}
+                onClick={() => act('stop', { id })}
+              >
+                <Square />
+                Stop run
+              </button>
+            )}
+          </div>
+          <p>
+            {r.options.agents.map(agentName).join(' + ')} · {r.options.minutes} min
+            {r.options.at ? ' · Scheduled for ' + r.options.at : ''}
+          </p>
+          {r.items.map((item, i) => {
+            const t = r.tasks[i]
+            return (
+              <details key={item.id}>
+                <summary>
+                  {item.name} · {t?.status || r.status}
+                </summary>
+                <p>{item.text}</p>
+                {t && (
+                  <>
+                    {[t.done, t.note, t.questions, t.spec, t.notes].filter(Boolean).map((s, k) => (
+                      <pre key={k}>{s}</pre>
+                    ))}
+                    {item.project && current?.finished && (
+                      <button className="nsBtn" onClick={() => download(i)}>
+                        <Download />
+                        Export Git patch
+                      </button>
+                    )}
+                  </>
+                )}
+              </details>
+            )
+          })}
+          {r.report && (
+            <details open>
+              <summary>Run report</summary>
+              <pre>{r.report}</pre>
+            </details>
+          )}
+          <details open={!r.report}>
+            <summary>Activity log</summary>
+            <pre>{r.log || 'Starting…'}</pre>
+          </details>
+        </>
+      )}
+    </Modal>
+  )
+}

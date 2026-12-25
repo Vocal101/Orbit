@@ -1,64 +1,110 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
-import path from 'node:path'
-import { once } from 'node:events'
-// No real runner or project is used. This service implements the Nightshift API
-// against an isolated fixture and checks the preview sent to the start endpoint.
-test('queue, review, reject a stale plan, schedule, report and stop with a stub service', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-night-'))
-  fs.mkdirSync(path.join(dir, 'lib'))
-  fs.writeFileSync(
-    path.join(dir, 'lib', 'plan.mjs'),
-    'export const queue=s=>s.settings.tasks; export const orderProjects=s=>s.scan.projects',
-  )
-  const state = {
-    settings: { tasks: [], autoQueue: false, skip: [] },
-    scan: { projects: [], finished: 100 },
-    agents: [{ name: 'codex', ready: true }],
-    runs: [],
+import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(join(os.tmpdir(), 'orbit-merge-'))
+  const root = join(dir, 'sample')
+  fs.mkdirSync(root)
+  fs.writeFileSync(join(root, 'index.html'), 'Hello')
+  fs.writeFileSync(join(root, 'notes.md'), '- [ ] Document keyboard navigation\n')
+  const legacy = join(dir, 'old-workspace.json')
+  const home = join(dir, 'Orbit')
+  process.env.ORBIT_HOME = home
+  delete process.env.NIGHTSHIFT_HOME
+  process.env.ORBIT_NIGHTSHIFT_IMPORT = legacy
+  const file = join(home, 'nightshift', 'workspace.json')
+  const saved = {
+    settings: {
+      roots: [root],
+      codex: false,
+      claude: false,
+      tasks: [{ id: 'task-one', text: 'Pinned task', project: '' }],
+      manual: true,
+    },
+    scan: { projects: [], finished: 1, issues: [] },
+    sweeps: [{ finished: 1 }],
+    runs: [
+      {
+        id: 'earlier',
+        items: [],
+        status: 'Completed',
+        started: 1,
+        finished: 2,
+        folder: join(dir, 'run'),
+        log: 'Old run',
+      },
+    ],
   }
-  const server = http.createServer(async (req, res) => {
-    const send = (o) => res.end(JSON.stringify(o))
-    if (req.url === '/health') return send({ app: 'Nightshift' })
-    assert.equal(req.headers['x-nightshift'], '1')
-    let body = ''
-    for await (const chunk of req) body += chunk
-    const b = JSON.parse(body)
-    if (b.action === 'settings') Object.assign(state.settings, b.patch)
-    if (b.action === 'start') {
-      assert.deepEqual(b.preview, state.settings.tasks)
-      assert.equal(b.options.at, '23:00')
-      state.runs.push({ id: 'a', status: 'Scheduled', items: b.preview, options: b.options })
-      return send({ started: 'a' })
-    }
-    if (b.action === 'report') return send({ report: 'ok' })
-    if (b.action === 'stop') state.runs[0].status = 'Stopped'
-    send(state)
+  fs.writeFileSync(legacy, JSON.stringify(saved))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }))
+  return { file, saved, legacy }
+}
+
+test('imports once, keeps prior history, sweeps locally and rejects stale edits and launches', async (t) => {
+  const { file, saved, legacy } = fixture(t)
+  const { initNight, night, savedNight, canQuit } = await import('../lib/night.mjs?import')
+  initNight()
+  assert.equal(canQuit(), true)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), saved)
+  assert.equal(savedNight().queue[0].id, 'task-one')
+  assert.equal((await night({ op: 'report', id: 'earlier' })).log, 'Old run')
+  const original = await night({ op: 'state' })
+  await night({ op: 'sweep' })
+  let s
+  for (let i = 0; i < 100; i++) {
+    await wait(50)
+    s = await night({ op: 'state' })
+    if (!s.progress) break
+  }
+  assert.equal(s.error, '')
+  assert.equal(s.sweeps.length, 2)
+  assert.equal(s.scan.projects.length, 1)
+  const project = s.scan.projects[0]
+  assert.equal(project.findings.length, 1)
+  const result = await night({
+    op: 'settings',
+    version: s.version,
+    patch: {
+      meta: { id: project.id, name: 'Renamed', notes: 'Add tests' },
+      edit: { id: project.findings[0].id, text: 'Add shortcuts' },
+    },
   })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(() => {
-    server.close()
-    fs.rmSync(dir, { recursive: true, force: true })
-  })
-  process.env.NIGHTSHIFT_PORT = String(server.address().port)
-  process.env.NIGHTSHIFT_APP = dir
-  process.env.NIGHTSHIFT_HOME = dir
-  const { night } = await import('../lib/night.mjs')
-  const old = await night({ op: 'state' })
-  const n = await night({ op: 'add', version: old.version, text: 'Test task' })
-  assert.equal(n.queue.length, 1)
-  await assert.rejects(night({ op: 'start', version: old.version }), /queue changed/)
-  const r = await night({
-    op: 'start',
-    version: n.version,
-    options: { at: '23:00', agents: ['codex'], reserve: 20, minutes: 60, limit: 10 },
-  })
-  assert.equal(r.runs[0].status, 'Scheduled')
-  assert.equal((await night({ op: 'report', id: 'a' })).report, 'ok')
-  assert.equal((await night({ op: 'stop', id: 'a' })).runs[0].status, 'Stopped')
-  assert.equal((await night({ op: 'remove', version: n.version, id: n.queue[0].id })).queue.length, 0)
+  assert.equal(savedNight().projects[0].name, 'Renamed')
+  assert.equal(result.settings.edits[project.findings[0].id], 'Add shortcuts')
+  await assert.rejects(night({ op: 'start', version: original.version, preview: [] }), /queue changed/)
+  await assert.rejects(night({ op: 'start', version: result.version, preview: [] }), /queue changed/)
+  await assert.rejects(night({ op: 'settings', version: s.version, patch: { tasks: [] } }), /changed/)
+  assert.deepEqual(JSON.parse(fs.readFileSync(legacy)), saved)
+  const restart = await import('../lib/night.mjs?restart')
+  restart.initNight()
+  assert.equal(restart.savedNight().projects[0].name, 'Renamed')
+  assert.equal(restart.savedNight().runs.length, 1)
+})
+
+test('leaves the original workspace alone while the standalone app has a pending run', async (t) => {
+  const { legacy, saved, file } = fixture(t)
+  delete saved.runs[0].finished
+  fs.writeFileSync(legacy, JSON.stringify(saved))
+  const { initNight, night } = await import('../lib/night.mjs?active')
+  initNight()
+  await assert.rejects(night({ op: 'state' }), /Finish or stop/)
+  assert.equal(fs.existsSync(file), false)
+  saved.runs[0].finished = 4
+  fs.writeFileSync(legacy, JSON.stringify(saved))
+  assert.equal((await night({ op: 'state' })).runs[0].finished, 4)
+})
+
+test('recovers interrupted runs without launching another worker', async (t) => {
+  const { file, saved } = fixture(t)
+  delete saved.runs[0].finished
+  fs.mkdirSync(join(file, '..'), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(saved))
+  const { initNight, canQuit, savedNight } = await import('../lib/night.mjs?interrupted')
+  initNight()
+  assert.equal(savedNight().runs[0].status, 'Interrupted')
+  assert.equal(canQuit(), true)
 })

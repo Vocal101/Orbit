@@ -9,6 +9,7 @@ if ((& $node -p 'process.platform+process.arch') -ne 'win32x64' -or $version -no
 $notice = "licenses/node-$version.txt"
 if (-not (Test-Path -LiteralPath $notice)) { throw "Add the matching Node.js distribution license as $notice." }
 if ((Get-AuthenticodeSignature -LiteralPath $node).Status -ne 'Valid') { throw 'Node.js signature verification failed.' }
+& .\build-engine.ps1
 & $node build.mjs
 if ($LASTEXITCODE -ne 0) {throw 'Frontend build failed.'}
 Add-Type -AssemblyName System.IO.Compression
@@ -20,7 +21,9 @@ if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload }
 # Only ship the runtime, built assets and third-party notices.
 $entries = @(
   'server.mjs', 'claude-status.mjs', 'lib/logs.mjs', 'lib/indexer.mjs', 'lib/night.mjs',
-  'public/index.html', 'public/app.css', 'public/app.js', 'public/icon.ico', 'public/icon.png',
+  'nightshift/bin/sleepytoken.exe', 'nightshift/lib/runner.mjs', 'nightshift/lib/common.mjs',
+  'nightshift/lib/plan.mjs', 'nightshift/lib/snapshot.mjs', 'nightshift/lib/sweep.mjs',
+  'public/night.png', 'licenses/sleepytoken.txt', 'public/index.html', 'public/app.css', 'public/app.js', 'public/icon.ico', 'public/icon.png',
   'public/dusk.png', 'public/inter.woff2', 'public/space-grotesk.woff2',
   'licenses/lucide-react.txt', 'licenses/react.txt', 'licenses/react-dom.txt',
   'licenses/scheduler.txt', 'licenses/inter.txt', 'licenses/space-grotesk.txt', $notice
