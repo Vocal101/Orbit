@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Orbit")]
 [assembly: AssemblyDescription("Local AI workspace")]
 [assembly: AssemblyProduct("Orbit")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 static class Launcher {
     // Unpack once per build, independent of the location of Orbit.exe.
@@ -62,6 +62,7 @@ static class Launcher {
         var info = new ProcessStartInfo(Path.Combine(dir, "node.exe"), "server.mjs") {
             WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true
         };
+        info.EnvironmentVariables["ORBIT_LAUNCHER"] = Assembly.GetExecutingAssembly().Location;
         using (var server = Process.Start(info)) {
             for (int i = 0; i < 100; i++) {
                 if (Healthy(origin)) return;
@@ -72,7 +73,32 @@ static class Launcher {
         throw new InvalidOperationException("Orbit couldn't reach its local service at " + origin);
     }
 
+    // Only called after an explicit opt-in in the schedule editor. The shortcut
+    // starts the existing user-local service without opening a desktop window.
+    static int SignInShortcut(bool enable, string startup) {
+        if (String.IsNullOrWhiteSpace(startup) || !Directory.Exists(startup)) return 1;
+        var file = Path.Combine(startup, "Orbit Night Shift.lnk");
+        var exe = Assembly.GetExecutingAssembly().Location;
+        const string description = "Start Orbit in the background for recurring Night Shift runs";
+        bool exists = File.Exists(file);
+        if (!enable && !exists) return 0;
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+        dynamic link = shell.CreateShortcut(file);
+        if (exists && (link.Description != description || link.Arguments != "--server-only")) return 1;
+        if (enable) {
+            link.TargetPath = exe;
+            link.WorkingDirectory = Path.GetDirectoryName(exe);
+            link.Arguments = "--server-only";
+            link.Description = description;
+            link.Save();
+        } else File.Delete(file);
+        return 0;
+    }
+
     [STAThread] static int Main(string[] args) {
+        if (args.Length == 1 && (args[0] == "--enable-sign-in" || args[0] == "--disable-sign-in")) {
+            try { return SignInShortcut(args[0] == "--enable-sign-in", Environment.GetFolderPath(Environment.SpecialFolder.Startup)); } catch { return 1; }
+        }
         bool quiet = Array.IndexOf(args, "--server-only") >= 0;
         try {
             string dir = PrepareRuntime();

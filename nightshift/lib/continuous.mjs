@@ -193,3 +193,27 @@ export function nextBatch(settings, approved, fresh, previous, remaining) {
     }
   })
 }
+
+// Only include explicit pins for eligible autonomous projects. Refill any
+// open seats with fresh findings, keeping the normal priority order.
+export function bedtimePlan(settings, approved, fresh, limit) {
+  const projects = new Map(approved.map((p) => [p.id, p]))
+  const pins = settings.tasks
+    .filter((t) => projects.has(t.project))
+    .slice(0, limit)
+    .map((t) => {
+      const p = projects.get(t.project)
+      return {
+        ...t,
+        name: p.name,
+        path: p.path,
+        mode: p.mode,
+        context: p.context,
+        git: fresh.find((f) => f.id === p.id)?.git,
+      }
+    })
+  const free = Math.min(limit, settings.n) - pins.length
+  if (free <= 0) return pins
+  const rest = approved.filter((p) => !pins.some((t) => t.project === p.id))
+  return pins.concat(nextBatch(settings, rest, fresh, pins, free))
+}

@@ -2,7 +2,7 @@
 
 Download **Orbit.exe** from [the latest release](https://github.com/Vocal101/Orbit/releases/latest) and double-click it on Windows x64. The executable includes the dashboard, Node.js and the Night Shift engine. Keep it anywhere on the PC. It unpacks once per build under `%LOCALAPPDATA%\Orbit\apps` and opens a Windows desktop window owned by Orbit.exe. The desktop app uses the [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) for its interface. The [local dashboard](http://127.0.0.1:47736/) also works in your browser.
 
-Opening Orbit again reuses its server. Closing a window leaves the indexer running. Use **Settings → Quit Orbit** to stop it before opening a newer build. Stop or finish any Night Shift run before quitting. Separate terminal sessions stay open. No startup task is installed.
+Opening Orbit again reuses its server. Closing a window leaves the indexer running. Use **Settings → Quit Orbit** to stop it before opening a newer build. Stop or finish any Night Shift run before quitting. Separate terminal sessions stay open. Windows sign-in startup is optional and off by default.
 
 ## Windows taskbar
 
@@ -65,6 +65,16 @@ Choose the permission beneath a name in **Night Shift → Projects**, or open a 
 | Manual only | Only tasks you explicitly add or pin | Never |
 | Disabled | Skip future sweeps and suspend any pins. The row stays available so you can restore access. | Never |
 
+### Recurring schedule
+
+Open **Night Shift → Schedule**, choose bedtime and wake-up time, then select every night, weeknights or individual start days. Choose agents, a nightly task limit, a per-turn limit and a usage reserve. Check the next local start and stop times, then choose **Enable schedule**. For example, Friday 11 PM through 7 AM finishes on Saturday.
+
+Only projects marked **Autonomous** are eligible. Each night Orbit checks the agents and scans those folders for work. Pinned tasks for eligible projects go first. The run continues with automatic refills within the nightly limits. The one-time queue controls are independent. Changes to the schedule apply to future starts. Pausing also stops an active recurring run. **Skip next start** leaves the other nights intact.
+
+Orbit records each start date before it checks for work. It can catch up inside an already enabled window after a restart, but never replays a claimed night. If another run is active, no eligible tasks remain, or none of the chosen agents is signed in, the night is skipped. **Run history** shows runs and skipped nights. You can stop a shift early without cancelling future nights.
+
+Keep Windows awake. You can close the Orbit window. **Quit Orbit** shuts down its background service. In the installed Windows app you can optionally start that service silently at sign-in. This creates an **Orbit Night Shift** shortcut in your Windows Startup folder. Pausing the schedule or clearing the checkbox removes it. Keep Orbit.exe in place while this is enabled.
+
 ### Continuous Night Shift
 
 1. Give at least one trusted project **Autonomous** permission. Turn on **Continuous Night Shift** in the run queue and select **Review run**. This switch applies to one shift. It defaults to off.
@@ -80,7 +90,7 @@ Keep the PC awake with Orbit running. Closing the desktop window leaves the serv
 1. **Night Shift → Projects** shows the last sweep. The first visit on a fresh installation starts a local scan. **Run sweep** refreshes it. Open **Night Shift settings** to choose folders, exclusions, time budget, session sources, history length and the number of suggestions. **View report** shows scan coverage and exports a Markdown file. Reports may contain local paths and request excerpts.
 2. **Auto** ranks projects using recent activity, session frequency, uncommitted changes, conflicts and unfinished work. Use **Manual** to restore your own order. Drag a row, use arrow keys on the priority number or open the project to change its rank, name or instructions. Hide projects without touching their files.
 3. **Findings** lets you search and filter evidence, edit suggestions, dismiss or restore them, and queue an item. Auto-fill suggests one task per eligible project, up to three by default. Add tasks for an existing or new project with the plus button. Edit a suggestion to pin it. Choosing a queue position saves the visible order and disables auto-fill.
-4. Open **Agents** to check the local Codex and Claude Code logins, sign in, or refresh connections. **Review run** shows the exact tasks, evidence, project instructions, agents, time budget, per-turn limit and Codex reserve. Select **Now** or the next occurrence of a local time. Schedules are one-time. The two agents can process tasks in parallel and hand off work when usage runs out.
+4. Open **Agents** to check the local Codex and Claude Code logins, sign in, or refresh connections. **Review run** shows the exact tasks, evidence, project instructions, agents, time budget, per-turn limit and Codex reserve. Select **Now** or the next occurrence of a local time. The start time in **Review run** is one-time. The two agents can process tasks in parallel and hand off work when usage runs out.
 5. Keep Windows awake and Orbit running. You can close the window. **Run history** shows sweep summaries, live run status, controls to stop, activity logs, reports, questions, plans and output folders. Completed tasks leave the queue. Review partial work before retrying. **Export Git patch** downloads committed and tracked changes relative to the initial snapshot. Inspect patches and run `git apply --check` before applying them. Check the results folder for any untracked files and new projects.
 
 ### What runs locally

@@ -26,7 +26,19 @@ export function NightCard() {
             <Clock3 size={16} />
             Next run
           </span>
-          <b>{r ? (r.status === 'Scheduled' ? r.options.at : r.status) : 'Not scheduled'}</b>
+          <b>
+            {r
+              ? r.status === 'Scheduled'
+                ? r.options.at
+                : r.status
+              : n.next
+                ? new Date(n.next).toLocaleString([], {
+                    weekday: 'short',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })
+                : 'Not scheduled'}
+          </b>
         </div>
         <button className="btn violet" onClick={() => go('Night Shift')}>
           Manage Night Shift

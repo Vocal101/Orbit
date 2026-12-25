@@ -1,6 +1,8 @@
 import { useState as use, useEffect, useRef, createContext, useContext } from 'react'
 import { useApp as useOrbit, key, Logo } from './shared'
 import {
+  CalendarClock,
+  Sunrise,
   LayoutGrid,
   ScanLine,
   History,
@@ -60,6 +62,7 @@ import {
   initialPlan,
   maxShiftTasks,
 } from '../nightshift/lib/plan.mjs'
+import { scheduleDefaults, validateSchedule, occurrences, everyNight } from '../nightshift/lib/recurrence.mjs'
 import './shift.css'
 
 const Context = createContext()
@@ -240,7 +243,14 @@ export function Night() {
     try {
       const d = await api(action, options)
       update(d)
-      if (action === 'start' || action === 'settings' || action === 'stop') orbit.refresh()
+      if (
+        action === 'start' ||
+        action === 'settings' ||
+        action === 'stop' ||
+        action === 'schedule' ||
+        action === 'skipNight'
+      )
+        orbit.refresh()
       return d
     } catch (e) {
       toast(e.message)
@@ -320,6 +330,7 @@ export function Night() {
     active,
   }
   const Dialog = {
+    schedule: Schedule,
     settings: SettingsDialog,
     report: SweepReport,
     task: Task,
@@ -363,7 +374,12 @@ export function Night() {
         <div className="frame shiftcontent">
           {offline && <div className="warning">Connection lost. Open Orbit again to reconnect.</div>}
           {data.error && <div className="warning">{data.error}</div>}
-          {tab === 'Projects' && <Hero />}
+          {tab === 'Projects' && (
+            <>
+              <Hero />
+              <ScheduleSummary />
+            </>
+          )}
           {tab === 'Findings' && (
             <div className="pageTitle">
               <h1>Findings</h1>
@@ -390,6 +406,224 @@ export function Night() {
         )}
       </div>
     </Context.Provider>
+  )
+}
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const displayTime = (value) =>
+  new Date('2000-01-01T' + value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+function Schedule() {
+  const { data, s, act, close, toast, projects, active } = useApp()
+  const original = s.schedule
+  const enabled = original?.enabled
+  const [draft, set] = use(() => ({
+    ...scheduleDefaults,
+    agents: data.agents.filter((a) => a.ready).map((a) => a.name),
+    ...original,
+    enabled: true,
+  }))
+  const [busy, pending] = use(false)
+  const [base] = use(JSON.stringify(original))
+  const changed = base !== JSON.stringify(s.schedule)
+  const put = (k, v) => set((d) => ({ ...d, [k]: v }))
+  const flip = (key, v) =>
+    put(key, draft[key].includes(v) ? draft[key].filter((i) => i !== v) : [...draft[key], v])
+  const pool = projects.filter((p) => p.mode === 'autonomous' && !p.stale)
+  const problem = validateSchedule(draft)
+  const now = Date.now()
+  const { next } = occurrences({ ...draft, since: now }, data.scheduleLog, now)
+  const savedNext = occurrences(original, data.scheduleLog, now).next
+  async function send(op, payload, notice) {
+    if (busy || changed) return
+    pending(true)
+    const result = await act(op, { ...payload, version: data.version })
+    pending(false)
+    if (result) {
+      close()
+      toast(notice)
+    }
+  }
+  return (
+    <Modal title="Recurring schedule" wide>
+      <div className="night-hours">
+        <label>
+          <span>
+            <Moon size={15} /> Bedtime
+          </span>
+          <input type="time" value={draft.at} onChange={(e) => put('at', e.target.value)} />
+        </label>
+        <ChevronRight size={18} />
+        <label>
+          <span>
+            <Sunrise size={16} /> Wake-up
+          </span>
+          <input type="time" value={draft.until} onChange={(e) => put('until', e.target.value)} />
+        </label>
+      </div>
+      <div className="line day-heading">
+        <h3>Repeat on</h3>
+        <button className="text end" onClick={() => put('days', everyNight)}>
+          Every night
+        </button>
+        <button className="text" onClick={() => put('days', [1, 2, 3, 4, 5])}>
+          Weeknights
+        </button>
+      </div>
+      <div className="night-days" role="group" aria-label="Start nights">
+        {everyNight.map((d) => (
+          <button
+            key={d}
+            aria-label={weekdays[d]}
+            aria-pressed={draft.days.includes(d)}
+            onClick={() => flip('days', d)}
+          >
+            {weekdays[d].slice(0, 3)}
+          </button>
+        ))}
+      </div>
+      {next && (
+        <p className="next-night">
+          <CalendarClock size={16} /> Next start {date(next.startAt)} · Stop {date(next.wakeAt)} (local)
+        </p>
+      )}
+      <h3>Coding agents</h3>
+      <div className="line wrap">
+        {['codex', 'claude'].map((name) => (
+          <button
+            key={name}
+            aria-pressed={draft.agents.includes(name)}
+            className={'nsBtn ' + (draft.agents.includes(name) ? 'checked' : '')}
+            onClick={() => flip('agents', name)}
+          >
+            <Brand name={name} />
+            {agentName(name)}
+            {draft.agents.includes(name) && <Check size={14} />}
+          </button>
+        ))}
+      </div>
+      <div className="formrow three schedule-limits">
+        {[
+          ['taskLimit', 'Tasks per night', 1, maxShiftTasks],
+          ['limit', 'Minutes per turn', 1, 720],
+          ['reserve', 'Usage reserve (%)', 0, 99],
+        ].map(([key, text, min, max]) => (
+          <label key={key}>
+            {text}
+            <input
+              type="number"
+              min={min}
+              max={max}
+              value={draft[key] ?? ''}
+              onChange={(e) => put(key, e.target.value === '' ? null : +e.target.value)}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="review-strip">
+        <div className="line">
+          <Moon size={15} />
+          Continuous Night Shift
+        </div>
+        <p>
+          Each night uses all projects marked Autonomous. Pinned tasks for those projects go first. Orbit
+          refills until wake-up, a limit, unfinished work or an empty queue.
+        </p>
+        {pool.length ? (
+          <div className="allowed-projects">
+            {pool.map((p) => (
+              <span key={p.id}>{p.name}</span>
+            ))}
+          </div>
+        ) : (
+          <p className="warning">
+            No autonomous projects yet. Choose Autonomous beneath a project name to let Orbit start work.
+          </p>
+        )}
+      </div>
+      {data.startupAvailable && (
+        <label className="startup-checkbox">
+          <input type="checkbox" checked={draft.signIn} onChange={(e) => put('signIn', e.target.checked)} />
+          Start Orbit in the background when I sign in to Windows
+        </label>
+      )}
+      <p className="schedule-note">
+        Keep the PC awake and Orbit running. You can close the window. Runs use your signed-in accounts and
+        may incur charges. Reserves depend on reported usage.
+      </p>
+      {enabled && savedNext && (
+        <button
+          className="text"
+          disabled={busy || changed}
+          onClick={() => send('skipNight', { key: savedNext.key }, 'Next night skipped')}
+        >
+          Skip next start · {date(savedNext.startAt)}
+        </button>
+      )}
+      {changed && (
+        <p className="warning">This schedule changed in another window. Reopen it before editing.</p>
+      )}
+      {problem && <p className="warning">{problem}</p>}
+      <footer className="line wrap schedule-footer">
+        {enabled && (
+          <button
+            className="nsBtn"
+            disabled={busy || changed}
+            onClick={() =>
+              send(
+                'schedule',
+                { schedule: { ...original, enabled: false, signIn: false } },
+                'Schedule paused',
+              )
+            }
+          >
+            {active?.options.recurring ? 'Pause and stop run' : 'Pause schedule'}
+          </button>
+        )}
+        <button
+          className="nsBtn primary end"
+          disabled={busy || changed || !!problem}
+          onClick={() => send('schedule', { schedule: draft }, 'Recurring schedule saved')}
+        >
+          <CalendarClock size={15} />
+          {enabled ? 'Save schedule' : 'Enable schedule'}
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+function ScheduleSummary() {
+  const { data, s, show, active } = useApp()
+  const schedule = s.schedule
+  if (!schedule?.enabled) return null
+  const { next } = occurrences(schedule, data.scheduleLog)
+  const latest = data.scheduleLog?.[0]
+  const running = active?.options?.recurring
+  const label = running
+    ? 'Running until ' + displayTime(active.options.until)
+    : latest?.status === 'Checking'
+      ? 'Checking projects…'
+      : next
+        ? 'Next start ' + date(next.startAt)
+        : 'Schedule enabled'
+  return (
+    <button className="night-summary" onClick={() => show({ type: 'schedule' })}>
+      <CalendarClock size={18} />
+      <span>
+        <b>
+          {schedule.days.length === 7
+            ? 'Every night'
+            : everyNight
+                .filter((d) => schedule.days.includes(d))
+                .map((d) => weekdays[d].slice(0, 3))
+                .join(', ')}{' '}
+          · {displayTime(schedule.at)} – {displayTime(schedule.until)}
+        </b>
+        <small>
+          {label}
+          {latest?.status === 'Skipped' && latest.startAt >= schedule.since ? ' · ' + latest.reason : ''}
+        </small>
+      </span>
+      <ChevronRight className="end" size={16} />
+    </button>
   )
 }
 function Hero() {
@@ -429,6 +663,10 @@ function Hero() {
             </Icon>
           </div>
         )}
+        <button className="nsBtn schedule-open" onClick={() => show({ type: 'schedule' })}>
+          <CalendarClock size={16} />
+          Schedule
+        </button>
         {scan.finished && (
           <button className="ghost" onClick={() => show({ type: 'report' })}>
             View report
@@ -465,7 +703,7 @@ function SearchBox({ value, change, placeholder, autoFocus }) {
   )
 }
 const guidance = {
-  autonomous: 'May take additional tasks during a continuous run.',
+  autonomous: 'Can work on recurring nights and take additional tasks in continuous runs.',
   approval: 'Suggest work and wait for your approval in Review run.',
   manual: 'Only work on tasks you explicitly add to the queue.',
   disabled: 'Skip future sweeps and suspend all queued work for this project.',
@@ -706,7 +944,7 @@ function Queue() {
   return (
     <section className="panel nsQueue">
       <div className="line panelHead">
-        <h2>{active ? 'Next queue' : 'Run queue'}</h2>
+        <h2>{s.schedule?.enabled ? 'One-time queue' : active ? 'Next queue' : 'Run queue'}</h2>
         <span className="badge">{plan.length}</span>
         <Icon title="Add task" cls="end plus" onClick={() => show({ type: 'task' })}>
           <Plus />
@@ -737,14 +975,21 @@ function Queue() {
                   (autonomous.length === 1 ? '' : 's') +
                   '. Set limits in Review run.'
                 : 'Set a project to Autonomous to allow refills.'
-              : 'Finish this queue and stop.'}
+              : s.schedule?.enabled
+                ? 'This switch only affects one-time runs.'
+                : 'Finish this queue and stop.'}
           </small>
         </div>
       ) : (
         <div className="continuous-card">
           <div className="line">
             <Moon size={15} />
-            {active.options.continuous ? 'Continuous Night Shift' : 'Single run'} · {active.status}
+            {active.options.recurring
+              ? 'Recurring shift'
+              : active.options.continuous
+                ? 'Continuous Night Shift'
+                : 'Single run'}{' '}
+            · {active.status}
           </div>
           {active.options.continuous && (
             <small>
@@ -1840,7 +2085,20 @@ function HistoryPage() {
         <div className="panelHead">
           <h2>Agent runs</h2>
         </div>
-        {!data.runs.length && (
+        {data.scheduleLog
+          ?.filter((l) => l.status !== 'Started')
+          .slice(0, 7)
+          .map((l) => (
+            <div className="historyItem" key={l.key}>
+              <CalendarClock />
+              <span className="crop">
+                <strong>Recurring Night Shift · {date(l.startAt)}</strong>
+                <small>{l.reason || 'Checking projects and agent availability…'}</small>
+              </span>
+              <span className="end">{l.status}</span>
+            </div>
+          ))}
+        {!data.runs.length && !data.scheduleLog?.length && (
           <div className="nsEmpty">
             <Moon />
             Your first run will appear here.
@@ -1853,7 +2111,10 @@ function HistoryPage() {
           <button className="historyItem" key={r.id} onClick={() => show({ type: 'run', id: r.id })}>
             <Play />
             <span className="crop">
-              <strong>{r.first}</strong>
+              <strong>
+                {r.options.recurring ? 'Recurring · ' : ''}
+                {r.first}
+              </strong>
               <small>
                 {date(r.started)} ·{' '}
                 {r.options.continuous ? 'Continuous · ' + (r.done || 0) + ' completed · ' : ''}
@@ -1953,7 +2214,7 @@ function Run() {
           {r.options.continuous && (
             <div className="continuous-card selected">
               <div className="line">
-                <Moon size={16} /> Continuous Night Shift
+                <Moon size={16} /> {r.options.recurring ? 'Recurring Night Shift' : 'Continuous Night Shift'}
               </div>
               <small>
                 {r.done || 0} completed · {r.items.length} of {r.options.taskLimit} tasks queued · Wake{' '}

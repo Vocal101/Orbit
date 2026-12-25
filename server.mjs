@@ -6,7 +6,7 @@ import { Worker } from 'node:worker_threads'
 import { spawn } from 'node:child_process'
 import { json, normal, tidy } from './lib/logs.mjs'
 import { saveJson } from './nightshift/lib/common.mjs'
-import { night, savedNight, initNight, canQuit } from './lib/night.mjs'
+import { night, savedNight, initNight, canQuit, startScheduler } from './lib/night.mjs'
 
 const root = import.meta.dirname,
   home = os.homedir(),
@@ -303,6 +303,7 @@ server.on('error', async (e) => {
 })
 server.listen(port, '127.0.0.1', () => {
   initNight(() => state?.limits)
+  startScheduler()
   index()
   console.log(origin)
   if (opening) open()

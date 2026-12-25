@@ -93,6 +93,7 @@ test(
       'licenses/three.txt',
       'public/office.js',
       'nightshift/lib/continuous.mjs',
+      'nightshift/lib/recurrence.mjs',
     ])
       assert(fs.statSync(resolve(runtime, '../' + asset)).size > 0, asset)
     assert.equal(s.preferences.view, 'list')
