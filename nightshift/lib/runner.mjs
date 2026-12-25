@@ -21,7 +21,7 @@ export function locate(name) {
   )
   return candidates.find((p) => info(p)?.isFile())
 }
-function env(dir) {
+export function env(dir) {
   const e = {
     ...process.env,
     SLEEPYTOKEN_HOME: dir,
@@ -154,30 +154,32 @@ export function report(r) {
   const path = join(out, d.name)
   let tasks = []
   try {
-    tasks = JSON.parse(read(join(path, 'tasks.json')))
+    tasks = JSON.parse(read(join(path, 'tasks.json'), 3000000))
   } catch {}
   if (!Array.isArray(tasks)) tasks = []
+  // Keep each report and exported patch aligned with its original queue position.
+  for (const skip of r.skipped || []) tasks.splice(skip.index, 0, { status: 'skipped', note: skip.reason })
   return {
     log: r.log || '',
     report: read(join(path, 'REPORT.md')),
     folder: path,
-    tasks: tasks
-      .filter((t) => typeof t?.dir === 'string' && inside(t.dir, path) && info(t.dir)?.isDirectory())
-      .map((t) => {
-        const meta = info(join(t.dir, '.sleepytoken', 'TASK.md')) ? join(t.dir, '.sleepytoken') : t.dir
-        return {
-          title: t.title,
-          status: t.status,
-          slug: t.slug,
-          dir: t.dir,
-          note: t.note,
-          agents: t.agents,
-          spec: read(join(meta, 'SPEC.md')),
-          done: read(join(meta, 'DONE.md')),
-          questions: read(join(meta, 'QUESTIONS.md')),
-          notes: read(join(meta, 'NOTES.md')),
-        }
-      }),
+    tasks: tasks.map((t) => {
+      if (typeof t?.dir !== 'string' || !inside(t.dir, path) || !info(t.dir)?.isDirectory())
+        return { status: t?.status === 'skipped' ? 'skipped' : 'unavailable', note: t?.note }
+      const meta = info(join(t.dir, '.sleepytoken', 'TASK.md')) ? join(t.dir, '.sleepytoken') : t.dir
+      return {
+        title: t.title,
+        status: t.status === 'pending' && t.waiting_on_user ? 'waiting' : t.status,
+        slug: t.slug,
+        dir: t.dir,
+        note: t.note,
+        agents: t.agents,
+        spec: read(join(meta, 'SPEC.md')),
+        done: read(join(meta, 'DONE.md')),
+        questions: read(join(meta, 'QUESTIONS.md')),
+        notes: read(join(meta, 'NOTES.md')),
+      }
+    }),
   }
 }
 export async function patchFile(run, idx) {
@@ -211,7 +213,7 @@ export function argsFor(r, dry = false) {
     'run',
     ...(r.options.until ? ['--until', r.options.until] : ['--for', minutes + 'm']),
     '--max-tasks',
-    String(r.items.length),
+    String(r.items.length - (r.skipped?.length || 0)),
     '--run-minutes',
     String(limit),
     '--reserve',
@@ -255,32 +257,45 @@ export async function launch(r, save, opts = {}) {
   try {
     if (!info(engine)) throw Error('Build the local engine before running.')
     const lines = []
-    for (const item of r.items) {
+    const unavailable = new Map()
+    r.skipped = []
+    for (const [index, item] of r.items.entries()) {
       if (stopping()) break
       const dest = join(dir, 'sources', item.project || 'new')
-      if (item.project && !r.bases[item.project]) {
-        if (/[\]\n\r]/.test(dest)) throw Error('Unsupported snapshot path')
-        log('Preparing ' + item.name + '…\n')
-        save()
-        const snapshot = await new Promise((resolve, reject) => {
-          const w = new Worker(new URL('./snapshot.mjs', import.meta.url), {
-            workerData: [
-              item,
-              dest,
-              [
-                ...(r.exclude || []),
-                ...(r.boundaries || []).filter((path) => inside(path, item.path) && !inside(item.path, path)),
+      if (item.project && !r.bases[item.project] && !unavailable.has(item.project)) {
+        try {
+          if (/[\]\n\r]/.test(dest)) throw Error('Unsupported snapshot path')
+          log('Preparing ' + item.name + '…\n')
+          save()
+          const snapshot = await new Promise((resolve, reject) => {
+            const w = new Worker(new URL('./snapshot.mjs', import.meta.url), {
+              workerData: [
+                item,
+                dest,
+                [
+                  ...(r.exclude || []),
+                  ...(r.boundaries || []).filter(
+                    (path) => inside(path, item.path) && !inside(item.path, path),
+                  ),
+                ],
               ],
-            ],
+            })
+            w.once('message', resolve)
+            w.once('error', reject)
+            w.once('exit', (code) => {
+              if (code) reject(Error('Snapshot stopped'))
+            })
           })
-          w.once('message', resolve)
-          w.once('error', reject)
-          w.once('exit', (code) => {
-            if (code) reject(Error('Snapshot stopped'))
-          })
-        })
-        r.bases[item.project] = snapshot.base
-        log(`${item.name} · ${snapshot.files} files copied · ${snapshot.skipped} omitted\n`)
+          r.bases[item.project] = snapshot.base
+          log(`${item.name} · ${snapshot.files} files copied · ${snapshot.skipped} omitted\n`)
+        } catch (error) {
+          unavailable.set(item.project, error.message)
+          log(item.name + ' · Skipped · ' + error.message + '\n')
+        }
+      }
+      if (unavailable.has(item.project)) {
+        r.skipped.push({ index, reason: unavailable.get(item.project) })
+        continue
       }
       lines.push(pin(item, dest))
     }
@@ -288,6 +303,7 @@ export async function launch(r, save, opts = {}) {
       r.status = 'Stopped'
       return
     }
+    if (!lines.length) throw Error('No project copies could be prepared.')
     fs.writeFileSync(join(dir, 'queue.md'), lines.join('\n') + '\n')
     fs.writeFileSync(join(dir, 'config.toml'), config(r.options, opts.commands))
     r.status = r.options.at ? 'Scheduled' : 'Running'
@@ -312,6 +328,7 @@ export async function launch(r, save, opts = {}) {
       child.once('close', resolve)
     })
     const rep = report(r)
+    if (rep.tasks.length === r.items.length) r.results = rep.tasks.map((t) => t.status)
     r.status = stopping()
       ? 'Stopped'
       : code !== 0

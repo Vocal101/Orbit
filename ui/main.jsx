@@ -1,3 +1,4 @@
+import { WakeButton, WakeDialog } from './wake'
 import { Portrait } from './office'
 import { useEffect, useState, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -779,6 +780,7 @@ function Settings() {
             <Link2 size={15} />
             Claude Code limits
           </button>
+          <WakeButton />
           <button className="btn" onClick={() => modal({ type: 'add' })}>
             <Plus size={15} />
             Add provider
@@ -864,6 +866,7 @@ const dialogs = {
   new: NewSession,
   search: SearchBox,
   hook: Hook,
+  wake: WakeDialog,
   alerts: Alerts,
 }
 function App() {

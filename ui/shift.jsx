@@ -1,3 +1,4 @@
+import { WakeButton } from './wake'
 import { useState as use, useEffect, useRef, createContext, useContext } from 'react'
 import { useApp as useOrbit, key, Logo } from './shared'
 import {
@@ -61,6 +62,8 @@ import {
   shiftWindow,
   initialPlan,
   maxShiftTasks,
+  suggestions,
+  suspendedPins,
 } from '../nightshift/lib/plan.mjs'
 import { scheduleDefaults, validateSchedule, occurrences, everyNight } from '../nightshift/lib/recurrence.mjs'
 import './shift.css'
@@ -337,6 +340,7 @@ export function Night() {
     project: Project,
     edit: EditFinding,
     review: Review,
+    suggestions: Suggestions,
     run: Run,
     agents: AgentsDialog,
   }[modal?.type]
@@ -525,7 +529,7 @@ function Schedule() {
         </div>
         <p>
           Each night uses all projects marked Autonomous. Pinned tasks for those projects go first. Orbit
-          refills until wake-up, a limit, unfinished work or an empty queue.
+          refills until wake-up, a limit, a run error or an empty queue.
         </p>
         {pool.length ? (
           <div className="allowed-projects">
@@ -667,6 +671,7 @@ function Hero() {
           <CalendarClock size={16} />
           Schedule
         </button>
+        <WakeButton className="nsBtn schedule-open" />
         {scan.finished && (
           <button className="ghost" onClick={() => show({ type: 'report' })}>
             View report
@@ -935,6 +940,139 @@ function Projects() {
     </section>
   )
 }
+function Suggestions({ back, onAdded }) {
+  const { s, data, plan, projects, save, close, toast } = useApp()
+  const [scope, setScope] = use('all')
+  const [version] = use(data.version)
+  const [busy, setBusy] = use(false)
+  const dormant = suspendedPins(s, plan)
+  const free = Math.max(0, maxShiftTasks - plan.length - dormant.length)
+  const eligible = projects.filter((p) => !p.stale && ['approval', 'autonomous'].includes(p.mode))
+  const pool = eligible.filter(
+    (p) => scope === 'all' || p.id === scope || (scope === 'auto' && p.mode === 'autonomous'),
+  )
+  const options = suggestions(data, plan, pool).slice(0, free)
+  const [chosen, pick] = use(() => options.slice(0, Math.max(0, 20 - plan.length) || 5).map((t) => t.id))
+  const selected = options.filter((t) => chosen.includes(t.id))
+  const changed = version !== data.version
+  function take(n) {
+    pick(options.slice(0, n).map((t) => t.id))
+  }
+  async function append() {
+    if (!selected.length || busy || changed) return
+    setBusy(true)
+    const result = await save({ tasks: [...plan, ...selected, ...dormant] })
+    setBusy(false)
+    if (!result) return
+    if (onAdded) onAdded(result.version, plan.length + selected.length)
+    else close()
+    toast('Added ' + selected.length + ' · ' + (plan.length + selected.length) + ' queued')
+  }
+  return (
+    <Modal title="Suggest tasks" back={back} wide>
+      <div className="line suggest-top">
+        <div aria-live="polite">
+          <strong>{plan.length} queued</strong> <span>+ {selected.length} selected</span>
+        </div>
+        <select
+          aria-label="Filter suggested tasks"
+          className="end"
+          value={scope}
+          onChange={(e) => {
+            setScope(e.target.value)
+            pick([])
+          }}
+        >
+          <option value="all">All eligible projects</option>
+          <option value="auto">Autonomous only</option>
+          {eligible.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {dormant.length > 0 && (
+        <p>
+          {dormant.length} suspended pins count toward the {maxShiftTasks}-task limit.
+        </p>
+      )}
+      {options.length > 0 ? (
+        <>
+          <div className="line wrap suggest-shortcuts">
+            {plan.length < 20 && options.length >= 20 - plan.length && (
+              <button className="nsBtn" onClick={() => take(20 - plan.length)}>
+                Fill to 20
+              </button>
+            )}
+            {[5, 10]
+              .filter((n) => options.length >= n)
+              .map((n) => (
+                <button className="nsBtn" key={n} onClick={() => take(n)}>
+                  First {n}
+                </button>
+              ))}
+            <button className="nsBtn" onClick={() => take(options.length)}>
+              All {options.length}
+            </button>
+            <button className="text end" disabled={!chosen.length} onClick={() => pick([])}>
+              Clear
+            </button>
+          </div>
+          <div className="suggest-list" role="group" aria-label="Suggested tasks">
+            {options.map((t) => {
+              const p = pool.find((p) => p.id === t.project)
+              return (
+                <label key={t.id}>
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(t.id)}
+                    onChange={(e) =>
+                      pick(e.target.checked ? [...chosen, t.id] : chosen.filter((id) => id !== t.id))
+                    }
+                  />
+                  <span>
+                    <span className="line wrap">
+                      <strong>{p.name}</strong>
+                      <small className={'review-mode mode-' + p.mode}>{permissions[p.mode]}</small>
+                    </span>
+                    <span>{t.text}</span>
+                    <small>
+                      {t.source}
+                      {t.evidence && !t.evidence.startsWith(t.source + ' · ') ? ' · ' + t.evidence : ''}
+                    </small>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+          <p>
+            This pins the current queue in order, then adds your picks. Only Autonomous projects can run on a
+            recurring schedule.
+            {s.schedule?.enabled ? ' Nightly limit · ' + s.schedule.taskLimit + ' tasks.' : ''}
+          </p>
+        </>
+      ) : (
+        <p className="hint">
+          {free
+            ? 'No more suggestions here. Try another project, run a fresh sweep or add a task by hand.'
+            : 'Queue full. Finish or remove tasks to free up space.'}
+        </p>
+      )}
+      {changed && <p className="warning">The queue changed. Reopen suggestions to see the latest tasks.</p>}
+      <footer className="line">
+        <button className="nsBtn" onClick={back || close}>
+          Cancel
+        </button>
+        <button className="nsBtn primary" disabled={!selected.length || busy || changed} onClick={append}>
+          <Plus size={15} />
+          Add {selected.length} {selected.length === 1 ? 'task' : 'tasks'}
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+
 function Queue() {
   const { s, save, plan, projects, show, active, continuous, setContinuous } = useApp()
   const autonomous = projects.filter((p) => p.mode === 'autonomous' && !p.stale)
@@ -999,6 +1137,12 @@ function Queue() {
           <small>Queue changes apply to the next run.</small>
         </div>
       )}
+      <div className="suggest-bar">
+        <button className="nsBtn full suggest-button" onClick={() => show({ type: 'suggestions' })}>
+          <Sparkles />
+          Suggest tasks
+        </button>
+      </div>
       <div className="tasks">
         {plan.map((t, i) => {
           const p = projects.find((p) => p.id === t.project)
@@ -1462,7 +1606,7 @@ function Task() {
     } else if (pos !== (exists ? idx : 0)) {
       const all = removeTask(plan, item.id)
       all.splice(pos, 0, item)
-      patch.tasks = all
+      patch.tasks = [...all, ...suspendedPins(s, plan)]
       patch.autoQueue = false
     } else {
       const tasks = removeTask(s.tasks, item.id)
@@ -1491,7 +1635,7 @@ function Task() {
         <label>
           Queue position
           <select value={pos} onChange={(e) => position(+e.target.value)}>
-            {Array.from({ length: Math.min(plan.length + (exists ? 0 : 1), 12) }, (_, i) => (
+            {Array.from({ length: Math.min(plan.length + (exists ? 0 : 1), maxShiftTasks) }, (_, i) => (
               <option value={i} key={i}>
                 #{i + 1}
               </option>
@@ -1601,7 +1745,7 @@ function SettingsDialog() {
         <label>
           Auto-fill up to
           <select value={opts.n} onChange={(e) => put('n', +e.target.value)}>
-            {Array.from({ length: 12 }, (_, i) => (
+            {Array.from({ length: maxShiftTasks }, (_, i) => (
               <option key={i} value={i + 1}>
                 {i + 1} task{i ? 's' : ''}
               </option>
@@ -1801,7 +1945,8 @@ function SweepReport() {
 function Review() {
   const { data, plan, projects, act, show, active, continuous, setContinuous } = useApp()
   const [selection, choose] = use(null),
-    [version] = use(data.version),
+    [version, setVersion] = use(data.version),
+    [picking, setPicking] = use(false),
     [approved, approve] = use(false),
     [until, setUntil] = use('07:00'),
     [reviewTime] = use(Date.now),
@@ -1880,6 +2025,18 @@ function Review() {
       show({ type: 'run', id: d.started })
     }
   }
+  if (picking)
+    return (
+      <Suggestions
+        back={() => setPicking(false)}
+        onAdded={(revision, count) => {
+          setVersion(revision)
+          approve(false)
+          setTaskLimit((value) => Math.max(value, count))
+          setPicking(false)
+        }}
+      />
+    )
   return (
     <Modal title="Review run" wide>
       <div className={'review-strip' + (continuous ? ' selected' : '')}>
@@ -1904,9 +2061,19 @@ function Review() {
           <p>Run the listed tasks once. Stop when the queue is finished.</p>
         )}
       </div>
-      <h3>
-        {continuous ? 'First batch' : 'Run queue'} · {plan.length} {plan.length === 1 ? 'task' : 'tasks'}
-      </h3>
+      <div className="line wrap">
+        <h3>
+          {continuous ? 'First batch' : 'Run queue'} · {plan.length} {plan.length === 1 ? 'task' : 'tasks'}
+        </h3>
+        <button
+          className="nsBtn end suggest-review"
+          disabled={changed || busy}
+          onClick={() => setPicking(true)}
+        >
+          <Sparkles size={15} />
+          Suggest tasks
+        </button>
+      </div>
       <ol className="preview">
         {plan.map((t, i) => {
           const p = projects.find((x) => x.id === t.project)
@@ -2022,7 +2189,7 @@ function Review() {
           </div>
           <p>
             Stop at wake-up, at the task limit, when a selected account reports hitting its reserve, or when
-            no work remains. Incomplete batches stop for review.
+            no work remains. Blocked tasks wait for review while other ready tasks continue.
           </p>
           {!!missing.length && (
             <p className="warning">
@@ -2222,6 +2389,11 @@ function Run() {
               </small>
               <progress aria-label="Continuous task progress" value={r.done || 0} max={r.options.taskLimit} />
             </div>
+          )}
+          {!r.options.continuous && (
+            <p>
+              {r.tasks.filter((t) => t?.status === 'done').length} of {r.items.length} completed
+            </p>
           )}
           {r.reason && (
             <p className="hint" role="status">

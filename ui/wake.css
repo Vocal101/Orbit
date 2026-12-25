@@ -1,0 +1,143 @@
+.wake-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #63dbab;
+}
+.wake-editor {
+  color: #c9c9d5;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.wake-editor p {
+  margin: 0 0 16px;
+}
+.wake-editor section {
+  padding: 15px 17px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  border: 1px solid #34353e;
+  background: #202128;
+}
+.wake-editor section.enabled {
+  background: linear-gradient(110deg, #29253f, #201f2a);
+  border-color: #554978;
+}
+.wake-row,
+.wake-info,
+.wake-editor label {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.wake-row {
+  justify-content: flex-end;
+}
+.wake-row strong {
+  font-size: 15px;
+  color: #fff;
+  margin-right: auto;
+}
+.wake-row input[type='time'] {
+  width: 143px;
+  color: #eeeafc;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid #41404c;
+  background: #15161d;
+  font-size: 14px;
+}
+.wake-toggle {
+  border-radius: 20px;
+  width: 36px;
+  height: 21px;
+  padding: 3px;
+  background: #545662;
+  display: flex;
+  flex: none;
+  justify-content: flex-start;
+}
+.wake-toggle i {
+  background: #fff;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+}
+.wake-toggle[aria-checked='true'] {
+  background: #886af1;
+}
+.wake-toggle[aria-checked='true'] i {
+  transform: translateX(15px);
+}
+.wake-days {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(7, 1fr);
+  margin: 14px 0 11px;
+}
+.wake-days button {
+  border: 1px solid #393842;
+  border-radius: 8px;
+  min-height: 33px;
+  background: #1b1c23;
+  color: #aaaab9;
+  font-size: 12.5px;
+}
+.wake-days button[aria-pressed='true'] {
+  background: #383254;
+  color: #e9e2ff;
+  border-color: #685a9b;
+}
+.wake-days button:hover {
+  border-color: #ac96ff;
+}
+.wake-info {
+  font-size: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wake-info span {
+  margin-right: auto;
+}
+.wake-info button {
+  color: #c4afff;
+  padding: 2px 4px;
+}
+.wake-editor small {
+  display: block;
+  margin-top: 8px;
+  color: #ffd397;
+  font-size: 12px;
+}
+.wake-editor label {
+  margin-top: 16px;
+  cursor: pointer;
+}
+.wake-editor input[type='checkbox'] {
+  accent-color: var(--violet);
+  width: 16px;
+  height: 16px;
+}
+.wake-editor .wake-footnote {
+  font-size: 12.5px;
+  color: #b1b0bf;
+  margin: 12px 0 18px;
+}
+@media (max-width: 500px) {
+  .wake-editor section {
+    padding: 11px;
+  }
+  .wake-editor .wake-row {
+    flex-wrap: wrap;
+  }
+  .wake-days {
+    gap: 3px;
+  }
+  .wake-days button {
+    font-size: 11px;
+    padding: 1px;
+  }
+  .wake-row input[type='time'] {
+    width: 115px;
+  }
+}

@@ -53,6 +53,24 @@ export function stopRun(r, reason = 'Stopped by you.') {
     fs.writeFileSync(join(active.folder, 'STOP'), 'stop')
 }
 
+export function completedItems(batch) {
+  if (batch.status === 'Completed') return batch.items
+  return batch.items.filter((_, i) => batch.results?.[i] === 'done')
+}
+
+// A known task-level issue can be set aside. Never restart the engine on a
+// missing report, an unstarted task, a quota interruption or repeated failures.
+function canRefill(batch) {
+  if (batch.status === 'Completed') return true
+  const results = batch.results
+  return (
+    batch.status === 'Needs review' &&
+    results?.length === batch.items.length &&
+    results.every((s) => ['done', 'waiting', 'failed', 'skipped'].includes(s)) &&
+    (results.includes('done') || results.every((s) => s === 'waiting'))
+  )
+}
+
 export async function runContinuous(r, { save, commit, discover, usage, execute = launch, now = Date.now }) {
   const opts = r.options
   const abort = new AbortController()
@@ -98,12 +116,13 @@ export async function runContinuous(r, { save, commit, discover, usage, execute 
         { stop: stopping },
       )
       delete r.pid
-      if (batch.status === 'Completed') {
-        commit(batch.items)
-        r.done += batch.items.length
+      const completed = completedItems(batch)
+      if (completed.length) {
+        commit(completed)
+        r.done += completed.length
       }
       if (stopping()) break
-      if (batch.status !== 'Completed') {
+      if (!canRefill(batch)) {
         r.status = batch.status
         r.reason = 'Batch ' + number + ' needs attention. No more tasks were started.'
         return
@@ -127,7 +146,9 @@ export async function runContinuous(r, { save, commit, discover, usage, execute 
       )
         throw Error('An unapproved or repeated task was blocked.')
     }
-    r.status = r.stopReason ? 'Stopped' : 'Completed'
+    r.status = r.stopReason ? 'Stopped' : r.done < r.items.length ? 'Needs review' : 'Completed'
+    if (r.status === 'Needs review')
+      r.reason += ' ' + (r.items.length - r.done) + ' unfinished. Check run details.'
     if (r.stopReason) r.reason = r.stopReason
   } catch (e) {
     r.status = 'Failed'

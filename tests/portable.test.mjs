@@ -66,11 +66,17 @@ test(
     assert.equal(s.store, home)
     assert.equal(s.night.available, true)
     assert.equal(s.night.engine, true)
+    assert.equal(s.night.wake.claude.enabled, false)
+    assert.equal(s.night.wake.codex.enabled, false)
 
     const night = async (op, extra) => api('night', { op, ...extra })
     const workspace = await night('state')
     assert.equal(workspace.store, join(home, 'nightshift'))
     assert.equal(workspace.scan.projects.length, 0)
+    const wake = { ...s.night.wake, claude: { enabled: false, days: [1, 3], at: '07:10' } }
+    await night('wake', { wake })
+    assert.equal((await api('state')).night.wake.claude.at, '07:10')
+    await assert.rejects(night('wake', { wake }), /changed/)
     fs.mkdirSync(env.NIGHTSHIFT_ROOT)
     fs.writeFileSync(join(env.NIGHTSHIFT_ROOT, 'index.html'), '<p>Hello</p>')
     fs.writeFileSync(join(env.NIGHTSHIFT_ROOT, 'notes.md'), '- [ ] Write a guide')
@@ -94,6 +100,8 @@ test(
       'public/office.js',
       'nightshift/lib/continuous.mjs',
       'nightshift/lib/recurrence.mjs',
+      'nightshift/lib/wake.mjs',
+      'lib/wake-agent.mjs',
     ])
       assert(fs.statSync(resolve(runtime, '../' + asset)).size > 0, asset)
     assert.equal(s.preferences.view, 'list')

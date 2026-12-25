@@ -1070,7 +1070,22 @@ fn dedup_picks(picks: Vec<tasks::Pick>, taken: &[Task], count: usize) -> Vec<tas
 }
 
 fn save(night: &Path, tasks: &[Task]) {
-    if let Ok(text) = serde_json::to_string_pretty(tasks)
+    // Let Orbit distinguish a pending user decision from an interrupted
+    // or quota-limited task. Keep the original status for CLI consumers.
+    #[derive(serde::Serialize)]
+    struct Row<'a> {
+        #[serde(flatten)]
+        task: &'a Task,
+        waiting_on_user: bool,
+    }
+    let rows: Vec<_> = tasks
+        .iter()
+        .map(|task| Row {
+            task,
+            waiting_on_user: task.status == Status::Pending && task.waiting_on_user().is_some(),
+        })
+        .collect();
+    if let Ok(text) = serde_json::to_string_pretty(&rows)
         && let Err(err) = std::fs::write(night.join("tasks.json"), text)
     {
         ui::fail(&format!("failed to write tasks.json: {err}"));
@@ -1094,20 +1109,14 @@ fn choose(tasks: &[Task], me: &str, ready_peers: &[&str]) -> Option<usize> {
         // A blocking question nobody answered stops this task until the user answers it.
         t.status == Status::Pending && !should_yield && t.waiting_on_user().is_none()
     };
-    let mine = tasks
+    // Keep useful progress on the same agent, but offer unrelated work
+    // before retrying an error. One bad task shouldn't retire a worker.
+    tasks
         .iter()
         .enumerate()
-        .filter(|(_, t)| open(t) && t.last_agent.as_deref() == Some(me))
+        .filter(|(_, t)| open(t))
+        .min_by_key(|(_, t)| (t.failures, t.last_agent.as_deref() != Some(me), t.runs))
         .map(|(i, _)| i)
-        .next();
-    mine.or_else(|| {
-        tasks
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| open(t))
-            .min_by_key(|(_, t)| t.runs)
-            .map(|(i, _)| i)
-    })
 }
 
 fn worker(i: usize, shared: &Mutex<Shared>, log: &Log, opts: &Options, night: &Path, date: &str) {
@@ -2055,6 +2064,16 @@ mod tests {
         t.last_agent = last.map(str::to_string);
         t.runs = runs;
         t
+    }
+
+    #[test]
+    fn a_failed_turn_yields_to_other_work_before_retrying() {
+        let mut first = task("a", Status::Pending, Some("codex"), 1);
+        first.failures = 1;
+        let mut list = vec![first, task("b", Status::Pending, None, 0)];
+        assert_eq!(choose(&list, "codex", &[]), Some(1));
+        list[1].status = Status::Done;
+        assert_eq!(choose(&list, "codex", &[]), Some(0));
     }
 
     #[test]

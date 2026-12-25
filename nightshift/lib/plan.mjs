@@ -72,20 +72,21 @@ export function candidate(p, f) {
   return {
     id: f.id,
     project: p.id,
-    source: f.source,
+    source: f.source.slice(0, 500),
     text: review
       ? 'Check for unfinished work in the ' + f.source.split(' · ')[0] + ' request'
       : git && p.changed
         ? 'Review ' + p.changed + ' local changes for bugs'
         : f.title,
-    evidence: review
+    evidence: (review
       ? f.title
       : git
         ? p.changes
             .slice(0, 20)
             .map((x) => x.status + ' ' + x.file)
             .join(', ')
-        : f.source + ' · ' + f.title,
+        : f.source + ' · ' + f.title
+    ).slice(0, 1500),
   }
 }
 // Pinned tasks are explicit instructions. Suggestions are only used in the
@@ -98,14 +99,16 @@ export function queue(state, projects = orderProjects(state)) {
   return suggest(s, projects, items, s.n)
 }
 
-function suggest(s, projects, items, limit, previous = []) {
-  const skip = new Set([...s.skip, ...(s.completed || []), ...previous.map((i) => i.id)])
-  const key = (t) => t.project + '|' + t.text.toLowerCase().trim()
-  const seen = new Set(previous.map(key))
-  for (const p of projects) {
-    if (items.length >= limit) break
-    if (p.stale || p.mode === 'manual' || p.mode === 'disabled' || items.some((i) => i.project === p.id))
-      continue
+function suggest(s, projects, items, limit, previous = [], multiple = false) {
+  const skip = new Set([...s.skip, ...(s.completed || [])])
+  const key = (t) => t.project + '|' + t.text.toLowerCase().trim().replace(/\s+/g, ' ')
+  const seen = new Set()
+  const represented = new Set(items.map((t) => t.project))
+  for (const t of [...items, ...previous]) {
+    skip.add(t.id)
+    seen.add(key(t))
+  }
+  function* leads(p) {
     const eligible = p.findings.filter(
       (f) => !f.dismissed && !skip.has(f.id) && !f.title.includes('[redacted]'),
     )
@@ -119,12 +122,43 @@ function suggest(s, projects, items, limit, previous = []) {
       const next = candidate(p, f)
       if (f?.kind === 'Note' && !s.edits?.[f.id])
         next.text = 'Check local progress on “' + f.title.slice(0, 160) + '”'
-      if (skip.has(next.id) || seen.has(key(next))) continue
-      items.push({ ...next, auto: true })
-      break
+      if (skip.has(next.id) || seen.has(key(next)) || next.text.includes('[redacted]')) continue
+      skip.add(next.id)
+      seen.add(key(next))
+      yield { ...next, auto: true }
     }
   }
+  // Auto-fill takes one pass. An explicit request for more work can cycle
+  // through the same projects again, taking a distinct finding each time.
+  let pool = projects.filter(
+    (p) => !p.stale && ['approval', 'autonomous'].includes(p.mode) && (multiple || !represented.has(p.id)),
+  )
+  if (multiple) pool.sort((a, b) => Number(represented.has(a.id)) - Number(represented.has(b.id)))
+  let sources = pool.map(leads)
+  while (sources.length && items.length < limit) {
+    const more = []
+    for (const source of sources) {
+      const { value } = source.next()
+      if (!value) continue
+      items.push(value)
+      if (items.length >= limit) break
+      if (multiple) more.push(source)
+    }
+    sources = more
+  }
   return items
+}
+
+export function suggestions(state, plan, projects = orderProjects(state)) {
+  const items = [...plan]
+  return suggest(state.settings, projects, items, maxShiftTasks, [], true).slice(plan.length)
+}
+
+// Hidden and disabled projects keep their pins, even when the visible queue
+// is reordered or expanded. They still count toward the stored queue cap.
+export function suspendedPins(settings, plan) {
+  const visible = new Set(plan.map((t) => t.id))
+  return settings.tasks.filter((t) => !visible.has(t.id))
 }
 
 export function refill(state, allowed, previous, remaining) {

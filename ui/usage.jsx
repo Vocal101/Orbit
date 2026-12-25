@@ -1,3 +1,4 @@
+import { WakeButton } from './wake'
 import { useState } from 'react'
 import {
   ArrowDownRight,
@@ -408,7 +409,10 @@ export function Usage() {
         <Chart />
         <Providers />
       </div>
-      <h2>Plan limits</h2>
+      <div className="toolbar">
+        <h2 style={{ marginRight: 'auto' }}>Plan limits</h2>
+        <WakeButton />
+      </div>
       <div className="twocol">
         {series.map((p) => (
           <Limits key={p.id} p={p} />
