@@ -20,6 +20,8 @@ Schedule Claude Code and Codex on Windows, use more of your available tokens whi
 Install Orbit on this Windows x64 PC from https://github.com/Vocal101/Orbit/releases/latest. Verify Orbit.exe against SHA256SUMS.txt from the same release. Only if it matches, save it in %LOCALAPPDATA%\Programs\Orbit, add a Start menu shortcut, and launch Orbit.
 ```
 
+<br>
+
 ![Night Shift showing prioritized demo projects, project permissions, and a queue of tasks](docs/night-shift.png)
 
 ## Night Shift
