@@ -758,7 +758,7 @@ button.session:hover {
   background: #23242d;
   border: 1px solid #30313a;
 }
-.source:has(svg[fill='#f39069']) {
+.source:has(svg[fill='#e58b68']) {
   background: #332621;
   border-color: #40302d;
 }

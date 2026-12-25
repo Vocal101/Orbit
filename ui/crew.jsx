@@ -13,12 +13,13 @@ import {
 } from 'lucide-react'
 import { useApp, Logo, Status, ago, full, Empty } from './shared'
 import { Scene } from './scenes'
+import { Office, OfficeStage } from './office'
 import './crew.css'
 
 const options = [
   ['list', 'List', List, 'The original table'],
   ['pets', 'Desk pets', PawPrint, 'A sidekick for each agent'],
-  ['office', 'Tiny office', Monitor, 'A desk for every worker'],
+  ['office', '3D office', Monitor, 'A shared room with live desks'],
   ['space', 'Space fleet', Rocket, 'A ship for every mission'],
 ]
 export function PauseScenes() {
@@ -67,6 +68,8 @@ export function SceneSettings() {
                 <Scene mode={mode} id="sparky" provider="claude" status="Running" />
                 <Scene mode={mode} id="pocket" provider="codex" status="Running" />
               </span>
+            ) : mode === 'office' ? (
+              <OfficeStage mini />
             ) : (
               <Scene mode={mode} id={mode} provider="codex" status="Running" />
             )}
@@ -111,6 +114,7 @@ export function Crew({ agents }) {
   const size = 12
   const page = Math.min(index, Math.max(0, Math.ceil(agents.length / size) - 1))
   const start = page * size
+  if (prefs.view === 'office') return <Office agents={agents} />
   if (!agents.length)
     return (
       <div className="card">

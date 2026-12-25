@@ -90,6 +90,8 @@ test(
       'Microsoft.Web.WebView2.WinForms.dll',
       'WebView2Loader.dll',
       'licenses/webview2-license.txt',
+      'licenses/three.txt',
+      'public/office.js',
     ])
       assert(fs.statSync(resolve(runtime, '../' + asset)).size > 0, asset)
     assert.equal(s.preferences.view, 'list')

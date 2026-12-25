@@ -84,6 +84,25 @@ export async function api(action, args = {}) {
   if (!res.ok) throw Error(result.error || 'Request failed.')
   return result
 }
+// Claude Code's terminal mascot as a still provider mark.
+export function ClaudeMark({ size = 19 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 18 16"
+      fill="#e58b68"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      <path
+        fillRule="evenodd"
+        d="M2 2H16V6H18V9H16V11H15V14H13V11H12V14H10V11H8V14H6V11H5V14H3V11H2V9H0V6H2ZM5 5V8H6V5ZM12 5V8H13V5Z"
+      />
+      <path fill="#211c21" d="M5 5H6V8H5ZM12 5H13V8H12Z" />
+    </svg>
+  )
+}
 export function Logo({ id, size = 19 }) {
   if (id === 'codex')
     return (
@@ -94,19 +113,7 @@ export function Logo({ id, size = 19 }) {
         />
       </svg>
     )
-  if (id === 'claude')
-    return (
-      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="#f39069">
-        <circle cx="12" cy="12" r="3" />
-        {[0, 29, 62, 91, 121, 151, 177, 208, 239, 271, 299, 329].map((a, i) => (
-          <path
-            key={a}
-            transform={'rotate(' + a + ' 12 12)'}
-            d={'M10.8 12 10.2 ' + (i % 3 ? 1 : 0) + ' 13.1 .3 13.3 12Z'}
-          />
-        ))}
-      </svg>
-    )
+  if (id === 'claude') return <ClaudeMark size={size} />
   return <Bot size={size} />
 }
 export function Source({ id, small = false }) {

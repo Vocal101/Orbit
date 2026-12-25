@@ -1,3 +1,4 @@
+import { Portrait } from './office'
 import { useEffect, useState, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -278,9 +279,9 @@ function Overview() {
         <PanelHead title="Sub-agents" to="Sub-agents" />
         {agents.slice(0, 4).map((s) => (
           <button key={s.id} className="item" onClick={() => inspect(s)}>
-            {prefs.view === 'list' ? (
+            {prefs.view === 'list' || prefs.view === 'office' ? (
               <span className="foldericon">
-                <Bot size={18} />
+                {prefs.view === 'office' ? <Portrait id={s.id} size={27} /> : <Bot size={18} />}
               </span>
             ) : (
               <span className="scene-mini">
@@ -318,7 +319,7 @@ function Filter({ name, list }) {
         (!status || (status === 'Open' ? s.live : s.status === status)),
   )
   return (
-    <div className="stack">
+    <div className={agent && prefs.view === 'office' ? 'stack office-stack' : 'stack'}>
       <div className="toolbar">
         <label className="query">
           <Search size={16} />

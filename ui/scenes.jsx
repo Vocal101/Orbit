@@ -1,7 +1,7 @@
 import { memo, useId } from 'react'
+import { ClaudeMark } from './shared'
 
-// All three scenes use the same pixel grid. The seed keeps each worker's
-// appearance stable as the list is filtered, sorted and polled.
+// Stable appearances across filters and sorts.
 const palettes = [
   ['#a994ff', '#7152b6', '#453477'],
   ['#65e1ce', '#329ba3', '#205870'],
@@ -73,131 +73,29 @@ function Keys({ x, y, color }) {
     </g>
   )
 }
-function Studio({ seed, active, done, colors: [light, mid, deep] }) {
-  const hair = ['#392537', '#2b2331', '#69394a', '#bc6645', '#273048'][seed % 5]
-  const skin = ['#f5b17f', '#9c594d', '#ffd3ac', '#c6815b'][(seed >> 4) & 3]
-  return (
-    <>
-      <Sky seed={seed} from="#282354" to={seed % 2 ? '#ffb281' : '#d88fbc'} />
-      <path
-        fill="#504a83"
-        d="M0 17h8v-4h7v10h7V9h10v10h11v-4h7v9h16V11h7v9h9v-6h11v6h11v-8h8v12h8V7h11v16h7V12h13v6h9v17H0z"
-      />
-      <path
-        stroke="#fac890"
-        strokeDasharray="2 4"
-        strokeWidth="2"
-        d="M1 25h155M23 21h8M121 12h10M139 17h11M67 16h6"
-      />
-      <path fill="#282743" d="M0 27h160v6H0zM18 0h4v28h-4zm40 0h4v28h-4zm40 0h4v28h-4zm40 0h4v28h-4z" />
-      <path fill="#494464" d="M0 32h160v28H0z" />
-      <path fill="#5e587c" d="M0 31h160v2H0z" />
-      <path fill="#29283f" d="M0 25h4v55H0zM156 25h4v55h-4zM4 60h152v20H4z" />
-      <path fill="#81779c" d="M1 26h2v54H1zm156 0h2v54h-2z" />
-      <path fill="#f7cf81" d="M22 37h9v8h-9z" />
-      <path fill={light} d="M33 39h7v7h-7z" />
-      <path fill="#ae7658" d="M4 57h152v9H4z" />
-      <path fill="#e5a674" d="M4 57h152v5H4z" />
-      <path fill="#52394e" d="M10 66h24v14H10zm112 0h29v14h-29z" />
-      <path fill="#a7756e" d="M124 68h25v5h-25zM124 74h25v6h-25z" />
-      <path stroke="#483049" strokeWidth="2" d="M133 70h8m-8 6h8" />
-      <Leaf x={15} y={50} />
-      <Mug x={35} y={51} />
-      <path fill="#25243e" d="M94 51h7v5h8v3H86v-3h8zM77 28h44v26H77z" />
-      <path fill="#9799be" d="M76 26h45v27H76z" />
-      <path fill="#202740" d="M78 28h41v22H78z" />
-      <path fill="#363557" d="M78 28h41v4H78zm0 4h7v18h-7z" />
-      {done ? (
-        <path stroke="#77edc3" strokeWidth="3" d="M94 40l5 5 10-10" fill="none" />
-      ) : (
-        <>
-          <path stroke={light} strokeWidth="2" d="M80 30h3m4 5h9m-6 4h6m-6 4h12m-15 4h7" />
-          <path stroke="#69dfc1" strokeWidth="2" d="M98 35h10m-10 4h15m-9 4h5" />
-        </>
-      )}
-      <path className={active ? 'scene-cursor' : ''} fill="#ffce87" d="M96 46h2v3h-2z" />
-      <path fill="#2e2941" d="M137 56h-5V39h-4v-3h7v3h2zm-8 0h12v3h-12z" />
-      <path fill={mid} d="M122 36h9v2h3v5h-15v-5h3z" />
-      <path fill="#ffdf8f" d="M120 43h13v2h-13z" />
-      <path fill="#ffcf7d" opacity=".18" d="M120 45h13l9 13h-31z" />
-      <Keys x={69} y={58} color={light} />
-      <g className={active ? 'scene-type-l' : ''}>
-        <path fill={skin} d="M63 53h20v-2h10v5H63z" />
-      </g>
-      <path fill={deep} d="M45 55h23v24H45z" />
-      <path fill={mid} d="M47 53h20v4h6v9h-6v12H47z" />
-      <g className={active ? 'scene-type-r' : ''}>
-        <path fill={skin} d="M64 57h13v-2h8v5h-4v2H64z" />
-        <path fill={light} d="M60 55h11v8H60z" />
-      </g>
-      <g className="scene-breathe">
-        <path fill={skin} d="M45 32h22v5h3v7h3v4h-3v5h-8v4H50v-7h-5z" />
-        <path fill={hair} d="M41 47V33h3v-4h5v-3h14v2h6v4h3v6H61v4h-5v9h-4v4h-8v-8z" />
-        {seed % 2 === 0 ? (
-          <path fill={hair} d="M40 25h9v3h2v8h-3v2h-9v-3h-2v-7h3z" />
-        ) : (
-          <path fill={hair} d="M39 30h5v-4h11v3h-6v4H39z" />
-        )}
-        <path fill="#ffffff" opacity=".17" d="M44 33h3v-3h8v2h-6v3h-5z" />
-        <path className="scene-blink" fill="#272135" d="M65 41h2v4h-2z" />
-        <path fill="#e4756c" d="M62 46h4v2h-4z" />
-        <path fill={deep} d="M49 27h3v-2h5v3h-3v12h4v11H47V40h3z" />
-        <path fill={light} d="M49 40h8v9h-8zM51 27h2v12h-2z" />
-        <path fill={mid} d="M50 42h5v5h-5z" />
-      </g>
-      <path fill="#211f36" d="M36 61h4v-3h19v2h3v15h-3v3h-6v2h-8v-2h-6v-3h-3z" />
-      <path fill="#514d6f" d="M39 62h20v12H39z" />
-      <path fill="#72698a" d="M40 60h17v2H40zm5 6h8v2h-8z" />
-    </>
-  )
-}
-
 function Companion({ seed, provider, active, rest, done, colors }) {
-  const fox = provider === 'claude',
-    bot = provider === 'codex'
+  const bot = provider === 'codex'
   const variant = (seed >> 5) & 3
-  const [light, mid, deep] = fox
-    ? ['#ffbc80', '#f6865e', '#b65255']
-    : bot
-      ? ['#98e6ee', '#569fce', '#3d548d']
-      : colors
+  const [light, mid, deep] = bot ? ['#98e6ee', '#569fce', '#3d548d'] : colors
   return (
     <>
-      <Sky seed={seed} from={fox ? '#492944' : '#24254c'} to={fox ? '#ac5c58' : '#5764a9'} />
+      <Sky seed={seed} from="#24254c" to="#5764a9" />
       <path fill="#17172b" opacity=".5" d="M0 21h11v6h4v19h14v-7h13v13h10v7h58V35h14v5h7V23h14v7h15v41H0z" />
       <path fill="#1f2037" d="M0 58h160v22H0z" />
       <path fill="#545176" d="M0 58h160v3H0zM0 70h160v2H0z" />
       <ellipse cx="80" cy="68" rx="44" ry="7" fill="#111426" opacity=".6" />
       <path stroke={deep} fill="none" strokeWidth="4" d="M0 60h22V44h15m86 0h14v16h23" />
       <g className="scene-breathe">
-        {fox ? (
-          <g className="scene-tail">
-            <path fill={deep} d="M96 49h15v-6h6V32h6v-4h7v5h4v19h-4v6h-8v5H99z" />
-            <path fill={mid} d="M101 50h13v-4h6V35h11v15h-5v6h-8v4h-17z" />
-            <path fill="#ffe1ac" d="M118 34h5v-5h6v5h3v10h-6v-3h-8z" />
-          </g>
-        ) : (
-          <path fill={deep} d="M77 9h5v13h-5zM50 31h59v25H50z" />
-        )}
-        {!fox && <path fill={colors[0]} d="M76 6h7v6h-7z" />}
+        <path fill={deep} d="M77 9h5v13h-5zM50 31h59v25H50z" />
+        <path fill={colors[0]} d="M76 6h7v6h-7z" />
         <path fill={deep} d="M57 26h5v-5h35v5h6v24h-5v5h-4v9H65v-9h-5v-4h-4z" />
-        {fox ? (
-          <>
-            <path fill={mid} d="M57 30V12h6v4h5v4h5v4h13v-4h6v-4h4v-4h6v20h4v15H54V30z" />
-            <path fill="#9b4857" d="M61 19h3v4h5v4h-8zm37 0h-3v4h-5v4h8z" />
-            <path fill={light} d="M58 29h44v13H58z" />
-            <path fill="#ffeacd" d="M55 40h13v4h7v-5h10v5h7v-4h13v8h-6v4H61v-4h-6z" />
-          </>
-        ) : (
-          <>
-            <path fill={light} d="M57 25h5v-4h35v4h5v22h-5v4H62v-4h-5z" />
-            <path fill={mid} d="M58 46h43v3h-4v3H62v-3h-4z" />
-            <path fill="#18273e" d="M62 31h4v-3h28v3h4v13h-4v3H66v-3h-4z" />
-            <path fill="#fff" opacity=".8" d="M63 23h17v2H63zM59 26h5v2h-5z" />
-            <path fill={mid} d="M51 33h5v10h-5zm52 0h5v10h-5z" />
-          </>
-        )}
-        <g fill={fox ? '#462339' : '#affaff'}>
+        <path fill={light} d="M57 25h5v-4h35v4h5v22h-5v4H62v-4h-5z" />
+        <path fill={mid} d="M58 46h43v3h-4v3H62v-3h-4z" />
+        <path fill="#18273e" d="M62 31h4v-3h28v3h4v13h-4v3H66v-3h-4z" />
+        <path fill="#fff" opacity=".8" d="M63 23h17v2H63zM59 26h5v2h-5z" />
+        <path fill={mid} d="M51 33h5v10h-5zm52 0h5v10h-5z" />
+
+        <g fill="#affaff">
           <g className={rest ? '' : 'scene-blink'}>
             <path
               d={
@@ -219,12 +117,7 @@ function Companion({ seed, provider, active, rest, done, colors }) {
           </g>
         )}
         {variant === 2 && (
-          <path
-            stroke={fox ? '#653345' : '#d7e8ff'}
-            strokeWidth="1.6"
-            fill="none"
-            d="M64 31h12v11H64zM84 31h12v11H84zM76 34h8"
-          />
+          <path stroke="#d7e8ff" strokeWidth="1.6" fill="none" d="M64 31h12v11H64zM84 31h12v11H84zM76 34h8" />
         )}
         {variant === 3 && <path fill={colors[0]} d="M51 28h5v-4h4v4h4v5h-4v4h-4v-4h-5z" />}
         <path fill={mid} d="M67 53h26v10H67z" />
@@ -308,7 +201,13 @@ export const Scene = memo(function Scene({ mode, id, provider, status }) {
   const seed = seedFor(id)
   const active = status === 'Running'
   const colors = palettes[seed % palettes.length]
-  const Component = mode === 'office' ? Studio : mode === 'space' ? Space : Companion
+  if (mode === 'pets' && provider === 'claude')
+    return (
+      <span className="claude-emblem">
+        <ClaudeMark size={86} />
+      </span>
+    )
+  const Component = mode === 'space' ? Space : Companion
   return (
     <svg
       aria-hidden="true"
@@ -326,12 +225,7 @@ export const Scene = memo(function Scene({ mode, id, provider, status }) {
         done={status === 'Completed'}
         colors={colors}
       />
-      <g
-        className="scene-bubble"
-        transform={
-          mode === 'office' ? 'translate(124 7)' : mode === 'space' ? 'translate(110 7)' : 'translate(112 9)'
-        }
-      >
+      <g className="scene-bubble" transform={mode === 'space' ? 'translate(110 7)' : 'translate(112 9)'}>
         <g className={active || status === 'Waiting' || status === 'Failed' ? 'scene-signal' : ''}>
           <path fill="#151729" stroke={signals[status]} d="M0 0h14v15H6l-4 3v-3H0z" />
           {active ? (

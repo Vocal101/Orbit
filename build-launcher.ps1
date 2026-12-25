@@ -24,6 +24,7 @@ $entries = @(
   'server.mjs', 'claude-status.mjs', 'lib/logs.mjs', 'lib/indexer.mjs', 'lib/night.mjs',
   'nightshift/bin/sleepytoken.exe', 'nightshift/lib/runner.mjs', 'nightshift/lib/common.mjs',
   'nightshift/lib/plan.mjs', 'nightshift/lib/snapshot.mjs', 'nightshift/lib/sweep.mjs',
+  'public/office.js', 'licenses/three.txt',
   'public/night.png', 'licenses/sleepytoken.txt', 'public/index.html', 'public/app.css', 'public/app.js', 'public/icon.ico', 'public/icon.png',
   'public/dusk.png', 'public/inter.woff2', 'public/space-grotesk.woff2',
   'licenses/lucide-react.txt', 'licenses/react.txt', 'licenses/react-dom.txt',

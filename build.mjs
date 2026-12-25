@@ -7,12 +7,12 @@ for (const font of ['inter', 'space-grotesk'])
     'public/' + font + '.woff2',
   )
 await build({
-  entryPoints: ['ui/main.jsx'],
+  entryPoints: { app: 'ui/main.jsx', office: 'ui/office-stage.js' },
   jsx: 'automatic',
   bundle: true,
   minify: true,
   format: 'esm',
-  external: ['/*.woff2', '/*.png'],
-  outfile: 'public/app.js',
+  external: ['/*.woff2', '/*.png', '/office.js'],
+  outdir: 'public',
   define: { 'process.env.NODE_ENV': '"production"' },
 })

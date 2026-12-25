@@ -95,16 +95,30 @@
   overflow: hidden;
   aspect-ratio: 2;
 }
+.claude-emblem {
+  flex: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  aspect-ratio: 2;
+  background: radial-gradient(ellipse at bottom, #6f3746, #352233 80%);
+}
+.claude-emblem svg {
+  width: 40%;
+  height: 80%;
+  filter: drop-shadow(0 5px 0 #271e3099);
+}
+.pet-preview .claude-emblem {
+  width: 50%;
+  aspect-ratio: 1;
+}
+.pet-preview .claude-emblem svg {
+  width: 80%;
+}
 .pet-preview .scene {
   width: 100%;
-  flex: none;
-  clip-path: inset(0 25%);
-}
-.pet-preview .scene:first-child {
   margin-left: -25%;
-}
-.pet-preview .scene + .scene {
-  margin-left: -50%;
+  clip-path: inset(0 25%);
 }
 .list-preview {
   background: #121319;
@@ -282,10 +296,6 @@
 .pet-preview .scene-props {
   display: none;
 }
-.pet-preview .scene .scene-tail {
-  transform: scale(0.68);
-  animation: none;
-}
 .scene .scene-blink {
   animation: crew-blink 4.7s var(--offset) infinite;
 }
@@ -309,10 +319,6 @@
 }
 .scene .scene-breathe {
   animation-name: crew-breathe;
-}
-.scene .scene-tail {
-  transform-origin: left bottom;
-  animation: crew-wave 1.8s var(--scene-ease) var(--offset) infinite alternate;
 }
 .scene .scene-steam {
   animation: crew-steam var(--scene-beat) ease-out var(--offset) infinite;

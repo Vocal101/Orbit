@@ -10,9 +10,14 @@ Keep the executable in a stable location. Right-click the running Orbit icon and
 
 ## Sub-agent views
 
-Open **Settings → Sub-agent view** for working previews or use the switcher on **Sub-agents**. **List** is the default. **Desk pets** uses an original orange fox for Claude Code, a blue robot for Codex and colorful bots for other providers. **Tiny office** puts each agent at a desk. **Space fleet** gives each agent a small spacecraft. The chosen art also appears in the Overview list.
+Choose a view in **Settings → Sub-agent view** or on **Sub-agents**. **List** is the default. **Desk pets** pairs Claude Code with a static orange pixel crab and Codex with a blue robot. **Space fleet** gives each agent a spacecraft.
 
-Typing and thrust indicate running work. A question mark signals waiting, a check marks completion and an exclamation mark flags failures. Each tile shows the actual status, task, provider, project and available progress. Select a tile to inspect its activity. Settings previews are examples, and only real sessions appear on the dashboard. **Pause motion** freezes the artwork, and reduced motion on the device disables it automatically.
+**3D office** seats up to six sub-agents per floor. Each worker has a consistent pixel portrait in Overview and the details panel. Running agents type, waiting agents raise a hand and completed agents turn away from the keyboard. Select a worker, desk or name to see the assignment, project, provider, progress and recent events. **Full activity** opens the session history.
+
+- Drag to rotate, Shift-drag to pan and scroll or pinch to zoom. With the room focused, use the left and right arrow keys, + and −, or 0 to reset.
+- Switch floors with the arrows at the top left. Expand the room or hide names at the top right.
+- **Preview motion** shows six sample workers without starting sessions or consuming tokens. **Live floor** returns to your agents.
+- **Pause motion** freezes the animation. Orbit also respects reduced motion. The office loads [Three.js](licenses/three.txt) locally and needs WebGL 2. If the renderer is unavailable, you can still select agents from a list.
 
 ## Connect Claude Code outside Orbit
 
