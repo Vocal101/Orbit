@@ -1,0 +1,10 @@
+node_modules/
+*.log
+*.exe
+/*.png
+build/
+dist/
+.env*
+*.sqlite*
+*.tmp
+
