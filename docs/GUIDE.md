@@ -48,6 +48,19 @@ The provider bars on Overview show each provider's share of the selected token t
 - Claude Code supplies [rate limits through its status line](https://code.claude.com/docs/en/statusline). Orbit saves the percentages, reading time and reset timestamps. No limits are invented if a subscription or CLI does not expose them. Only the most recent account reading per provider is displayed.
 - Codex turn records, live Claude process metadata and log activity inform the status labels. Open and idle are distinct from running. Sessions without a confirmed live process or a completion event eventually turn idle. Provider changes to local formats can affect coverage.
 
+## Agent defaults
+
+Choose **Settings → Default agent → Change default**, select Codex or Claude Code, then choose a model and reasoning effort. **Save default** applies to future sessions and Night Shift runs. The same app-wide setting is available in **Night Shift → Workspace settings**. Existing installations start on **Auto**.
+
+1. **Set a project preference** in Projects by opening the folder and choosing **Set project agent**. Within Night Shift you can also select a project and choose **Edit project**. Orbit matches the folder path across both views.
+2. **Override one task** by selecting it in the queue and choosing its agent, model and effort. Saving a suggestion pins it. Choose **Use project default** or **Use app default** to restore inheritance. Choosing **Auto** explicitly allows any selected agent to take that task.
+3. **Review the assignments** in **Review run**. A task with an explicit agent requires that agent to be selected and signed in. An unattended schedule skips incompatible assignments and keeps the pins for later. Check the agent list under **Schedule** when changing your defaults. Continuous refills use the project and app choices from the start of the run.
+4. **Override one interactive session** in **New session**. Changing the model there leaves the saved defaults intact. Resuming an existing session retains its own configuration. Auto wake-up uses its independent temporary sessions.
+
+Orbit reads visible Codex model IDs and advertised effort levels from local CLI and desktop catalogs. If you have both Windows installations, Orbit checks their CLI versions and can use the newer desktop executable. The [Codex configuration reference](https://developers.openai.com/codex/config-reference/) describes model-specific reasoning effort. [Claude Code model aliases](https://code.claude.com/docs/en/model-config) follow the models available on your account. Choose **Custom model ID** for an exact identifier your CLI accepts.
+
+Higher effort may consume more tokens or take longer. A model listed locally can still be unavailable on your plan. Provider policies can limit the effective effort. **CLI default** and **Model default** omit the corresponding override. Orbit passes these choices per launch and leaves your global CLI configuration intact.
+
 ## Auto wake-up
 
 Choose **Auto wake-up** in Usage, Night Shift or Settings. The two schedules are independent of overnight tasks. Both default to 7 AM every day, switched off. Set a provider's local start time and days, then choose **Save wake-ups**. Each provider can run at most once per local calendar day. The scheduler skips missed minutes, including nonexistent times when the clocks change. An attempt is recorded before sending so restarts and errors cannot trigger an automatic retry that day.

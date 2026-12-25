@@ -163,7 +163,12 @@ export function suspendedPins(settings, plan) {
 
 export function refill(state, allowed, previous, remaining) {
   const projects = orderProjects(state).filter((p) => p.mode === 'autonomous' && allowed.includes(p.id))
-  return suggest(state.settings, projects, [], Math.min(state.settings.n, remaining), previous)
+  // Never rediscover a pin as unassigned work when its chosen provider is
+  // unavailable, even if a sweep finds the same task again.
+  return suggest(state.settings, projects, [], Math.min(state.settings.n, remaining), [
+    ...previous,
+    ...state.settings.tasks,
+  ])
 }
 
 export function initialPlan(state, continuous) {

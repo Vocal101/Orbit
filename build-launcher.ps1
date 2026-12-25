@@ -21,7 +21,7 @@ $payload = Join-Path $build 'Orbit.zip'
 if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload }
 # Only ship the runtime, built assets and third-party notices.
 $entries = @(
-  'server.mjs', 'claude-status.mjs', 'lib/logs.mjs', 'lib/indexer.mjs', 'lib/night.mjs', 'lib/wake-agent.mjs', 'nightshift/lib/wake.mjs',
+  'server.mjs', 'claude-status.mjs', 'lib/logs.mjs', 'lib/indexer.mjs', 'lib/night.mjs', 'lib/wake-agent.mjs', 'lib/model-catalog.mjs', 'nightshift/lib/profiles.mjs', 'nightshift/lib/wake.mjs',
   'nightshift/bin/sleepytoken.exe', 'nightshift/lib/runner.mjs', 'nightshift/lib/common.mjs',
   'nightshift/lib/recurrence.mjs', 'nightshift/lib/plan.mjs', 'nightshift/lib/continuous.mjs', 'nightshift/lib/snapshot.mjs', 'nightshift/lib/sweep.mjs',
   'public/office.js', 'licenses/three.txt',

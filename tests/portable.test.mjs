@@ -86,6 +86,30 @@ test(
     assert.equal(indexed.night.queue.length, 1)
     assert.equal((await night('state')).scan.projects[0].findings[0].title, 'Write a guide')
     assert.equal(s.sessions.length, 0)
+    assert.equal(s.night.agentDefault.provider, 'auto')
+    const project = indexed.night.projects[0]
+    const taskProfile = { provider: 'claude', model: 'sonnet', effort: 'medium' }
+    const agentDefault = { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high' }
+    const projectAgent = { path: project.path, profile: { ...agentDefault, effort: 'low' } }
+    const saved = await night('settings', {
+      version: indexed.night.version,
+      patch: {
+        agentDefault,
+        projectAgent,
+        tasks: [{ id: 'profile-one', project: project.id, text: 'Check the task', profile: taskProfile }],
+      },
+    })
+    assert.deepEqual(saved.settings.tasks[0].profile, taskProfile)
+    const loaded = (await api('state')).night
+    assert.deepEqual(loaded.agentDefault, agentDefault)
+    assert.deepEqual(loaded.projectAgents[project.path.toLowerCase()], projectAgent.profile)
+    await assert.rejects(
+      night('settings', {
+        version: loaded.version,
+        patch: { agentDefault: { ...agentDefault, model: '--unsafe' } },
+      }),
+      /model ID/,
+    )
     assert.equal((await api('hook', { enable: true })).hook, 'on')
     const { statusLine } = JSON.parse(fs.readFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), 'utf8'))
     const [, runtime, script] = statusLine.command.match(/^"([^"]+)" "([^"]+)"$/)
@@ -102,6 +126,8 @@ test(
       'nightshift/lib/recurrence.mjs',
       'nightshift/lib/wake.mjs',
       'lib/wake-agent.mjs',
+      'lib/model-catalog.mjs',
+      'nightshift/lib/profiles.mjs',
     ])
       assert(fs.statSync(resolve(runtime, '../' + asset)).size > 0, asset)
     assert.equal(s.preferences.view, 'list')

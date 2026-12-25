@@ -1,3 +1,6 @@
+import { locate, detectDesktopCli } from './nightshift/lib/runner.mjs'
+import { checkProfile, profileArgs } from './nightshift/lib/profiles.mjs'
+import { modelCatalog } from './lib/model-catalog.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path, { join } from 'node:path'
@@ -47,20 +50,8 @@ const connected = () => {
   const h = json(settings, {})?.statusLine
   return !h ? 'off' : h.command === hook.command || installedHook(h.command) ? 'on' : 'custom'
 }
-const cli = {
-  codex: join(
-    home,
-    'dev/tools/node/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe',
-  ),
-  claude: join(home, '.local/bin/claude.exe'),
-}
-for (const key in cli)
-  if (!fs.existsSync(cli[key]))
-    cli[key] = (process.env.PATH || '')
-      .split(';')
-      .filter(path.isAbsolute)
-      .map((p) => join(p, key + '.exe'))
-      .find((f) => fs.existsSync(f))
+detectDesktopCli()
+const cli = { codex: locate('codex'), claude: locate('claude') }
 let state,
   details = {},
   revision = 0,
@@ -133,6 +124,7 @@ async function api(b, res) {
     return {
       ...(state.revision === b.revision ? { revision } : state),
       night: savedNight(),
+      codexModels: modelCatalog(),
       preferences,
       hook: connected(),
       problem,
@@ -205,6 +197,11 @@ async function api(b, res) {
         'Cannot resume this session.',
       )
       args.push(b.provider === 'codex' ? 'resume' : '--resume', b.id)
+    }
+    if (!b.id && b.profile) {
+      const profile = checkProfile(b.profile, modelCatalog())
+      valid(profile.provider === b.provider, 'Choose a model for this provider.')
+      args.push(...profileArgs(profile))
     }
     // Only this terminal gets the additional settings. Respect existing status lines.
     if (b.provider === 'claude' && connected() === 'off' && b.captureLimits !== false) {

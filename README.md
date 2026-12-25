@@ -10,7 +10,7 @@ Schedule Claude Code and Codex on Windows, use more of your available tokens whi
 
 [**Download Orbit.exe for Windows x64**](https://github.com/Vocal101/Orbit/releases/latest/download/Orbit.exe) &nbsp; · &nbsp; [Release notes & checksum](https://github.com/Vocal101/Orbit/releases/latest) &nbsp; · &nbsp; [Setup guide](docs/GUIDE.md)
 
-[**Night Shift**](#night-shift) &nbsp; · &nbsp; [**Auto wake-up**](#auto-wake-up) &nbsp; · &nbsp; [3D office](#3d-office) &nbsp; · &nbsp; [Quick start](#quick-start)
+[**Night Shift**](#night-shift) &nbsp; · &nbsp; [**Auto wake-up**](#auto-wake-up) &nbsp; · &nbsp; [Agent defaults](#agent-defaults) &nbsp; · &nbsp; [3D office](#3d-office) &nbsp; · &nbsp; [Quick start](#quick-start)
 
 </div>
 
@@ -73,6 +73,23 @@ Both switches start **off**. Orbit attempts one short message per enabled provid
 > A wake-up consumes usage. Each provider decides when its window starts and resets. Sending “hi” cannot force a reset or add quota. Temporary sessions limit local chat history. Providers may retain service records.
 
 [How temporary CLI sessions work →](docs/GUIDE.md#auto-wake-up)
+
+## Agent defaults
+
+**Spend more reasoning time on the work that needs it.** Use a lighter model for routine fixes and switch a single task to **Codex → GPT-6.3-Astra → High** for a tricky migration, if your account supports it.
+
+![Orbit’s default agent settings with GPT-6.3-Astra and High reasoning effort selected](docs/default-agent.png)
+
+| Scope | Where to set it |
+| --- | --- |
+| App | **Settings → Default agent → Change default** |
+| Project | **Projects → select a folder → Set project agent** |
+| Task | **Night Shift → click a queued task → Task agent** |
+| One interactive session | **New session → Model and Reasoning effort** |
+
+Task choices take priority over project settings. Projects inherit the app default until you override it. **Review run** shows the agent, model and effort for each task. **Auto** keeps the original behavior so either selected agent can pick up work.
+
+[Model availability, custom IDs and scheduled runs →](docs/GUIDE.md#agent-defaults)
 
 ## 3D office
 

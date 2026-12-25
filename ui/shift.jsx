@@ -1,3 +1,12 @@
+import { ProfileEditor, ProfileLine } from './profile'
+import {
+  profileFor,
+  profileLabel,
+  agentKey,
+  accepts,
+  providerNames,
+  automatic,
+} from '../nightshift/lib/profiles.mjs'
 import { WakeButton } from './wake'
 import { useState as use, useEffect, useRef, createContext, useContext } from 'react'
 import { useApp as useOrbit, key, Logo } from './shared'
@@ -490,6 +499,7 @@ function Schedule() {
         </p>
       )}
       <h3>Coding agents</h3>
+      <p>Only selected agents can run. Tasks assigned to other providers stay in the queue.</p>
       <div className="line wrap">
         {['codex', 'claude'].map((name) => (
           <button
@@ -1157,6 +1167,9 @@ function Queue() {
                 <Pencil />
               </div>
               <span className="brief">{t.text}</span>
+              {profileFor(s, p?.path, t).provider !== 'auto' && (
+                <ProfileLine profile={profileFor(s, p?.path, t)} />
+              )}
             </button>
           )
         })}
@@ -1410,6 +1423,7 @@ function Project() {
   const [name, rename] = use(p?.name),
     [notes, change] = use(p?.context),
     [rank, prioritize] = use(idx + 1),
+    [profile, setProfile] = use(s.projectAgents?.[agentKey(p?.path)] || null),
     [edit, setEdit] = use(false)
   if (!p) return <Modal title="Project unavailable">Refresh your project folders.</Modal>
   const findings = p.findings.filter((f) => !f.dismissed)
@@ -1417,6 +1431,7 @@ function Project() {
     if (
       await save({
         meta: { id, name, notes },
+        projectAgent: { path: p.path, profile },
         ...(rank !== idx + 1
           ? {
               order: move(
@@ -1460,6 +1475,12 @@ function Project() {
               </select>
             </label>
           </div>
+          <ProfileEditor
+            title="Project agent"
+            value={profile}
+            onChange={setProfile}
+            inherit={{ label: 'app default', profile: s.agentDefault }}
+          />
           <label>
             Instructions for agents
             <textarea
@@ -1482,7 +1503,13 @@ function Project() {
       ) : (
         <>
           <div className="actions line">
-            <button className="nsBtn" onClick={() => setEdit(true)}>
+            <button
+              className="nsBtn"
+              onClick={() => {
+                setProfile(s.projectAgents?.[agentKey(p.path)] || null)
+                setEdit(true)
+              }}
+            >
               <Pencil />
               Edit project
             </button>
@@ -1520,6 +1547,10 @@ function Project() {
             {p.files} files indexed, {p.chats.length} recent session{p.chats.length === 1 ? '' : 's'} shown
             and {p.changed} local changes.
           </p>
+          <ProfileLine
+            profile={profileFor(s, p.path)}
+            source={s.projectAgents?.[agentKey(p.path)] ? 'project override' : 'app default'}
+          />
           {p.context && <p className="hint">{p.context}</p>}
         </>
       )}
@@ -1590,11 +1621,14 @@ function Task() {
     exists = idx >= 0
   const [project, pick] = use(t?.project ?? modal.project ?? projects.find((p) => !p.stale)?.id ?? ''),
     [text, change] = use(t?.text || ''),
-    [pos, position] = use(exists ? idx : 0)
+    [pos, position] = use(exists ? idx : 0),
+    [profile, setProfile] = use(t?.profile || null)
+  const projectPath = projects.find((p) => p.id === project)?.path
   async function submit(remove = false) {
     const item = {
       ...t,
       id: t?.id || crypto.randomUUID(),
+      profile,
       text,
       project,
       ...(t && t.project !== project ? { evidence: '', source: 'Manual' } : {}),
@@ -1647,13 +1681,22 @@ function Task() {
         Task instructions
         <textarea
           autoFocus
-          rows={5}
+          rows={3}
           value={text}
           maxLength={2000}
           onChange={(e) => change(e.target.value)}
           placeholder="What should the agent do?"
         />
       </label>
+      <ProfileEditor
+        title="Task agent"
+        value={profile}
+        onChange={setProfile}
+        inherit={{
+          label: s.projectAgents?.[agentKey(projectPath)] ? 'project default' : 'app default',
+          profile: profileFor(s, projectPath),
+        }}
+      />
       {t?.evidence && project === t.project && (
         <div className="hint">
           <small>Source · {t.source}</small>
@@ -1667,7 +1710,7 @@ function Task() {
             ? 'Saving pins this task ahead of automatic suggestions.'
             : 'Pinned tasks run before automatic suggestions.'}
       </p>
-      <footer className="line">
+      <footer className="line schedule-footer">
         {exists && (
           <button className="ghost" onClick={() => submit(true)}>
             <Trash2 />
@@ -1686,6 +1729,7 @@ function SettingsDialog() {
   const [roots, paths] = use(s.roots.join('\n')),
     [ignore, exclude] = use(s.exclude.join('\n')),
     [opts, change] = use({
+      agentDefault: s.agentDefault || automatic,
       days: s.days,
       seconds: s.seconds,
       n: s.n,
@@ -1708,6 +1752,11 @@ function SettingsDialog() {
   }
   return (
     <Modal title="Workspace settings" wide>
+      <ProfileEditor
+        title="Default agent"
+        value={opts.agentDefault}
+        onChange={(v) => put('agentDefault', v)}
+      />
       <label>
         Project folders <small>One local folder per line</small>
         <textarea rows={3} value={roots} onChange={(e) => paths(e.target.value)} />
@@ -1957,8 +2006,14 @@ function Review() {
     [at, time] = use(''),
     [busy, pending] = use(false)
   const ready = data.agents.filter((a) => a.ready).map((a) => a.name)
-  const chosen = selection ? selection.filter((a) => ready.includes(a)) : ready
   const allowed = projects.filter((p) => p.mode === 'autonomous' && !p.stale)
+  const settings = data.settings
+  const assignments = plan.map((t) => profileFor(settings, projects.find((p) => p.id === t.project)?.path, t))
+  const routes = assignments.concat(continuous ? allowed.map((p) => profileFor(settings, p.path)) : [])
+  const chosen = selection
+    ? selection.filter((a) => ready.includes(a))
+    : ready.filter((a) => routes.some((r) => accepts(r, [a])))
+  const unavailable = assignments.find((r) => !accepts(r, chosen))
   const needsApproval = plan.filter((t) => projects.find((p) => p.id === t.project)?.mode === 'approval')
   const limits = useOrbit().data.limits
   const missing = chosen.filter((name) => !limits?.[name]?.some((w) => w.reset > Date.now()))
@@ -1992,6 +2047,9 @@ function Review() {
     (!continuous && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440))
   )
     problem = 'Check the time and reserve limits.'
+  if (unavailable)
+    problem =
+      'Select ' + providerNames[unavailable.provider] + ' or change the assigned task in the queue first.'
   const changed = version !== data.version
   async function start() {
     if (busy || changed || problem || (needsApproval.length && !approved)) return
@@ -2053,7 +2111,10 @@ function Review() {
             </p>
             <div className="allowed-projects">
               {allowed.map((p) => (
-                <span key={p.id}>{p.name}</span>
+                <span key={p.id}>
+                  {p.name} · {profileLabel(profileFor(settings, p.path))}
+                  {!accepts(profileFor(settings, p.path), chosen) ? ' (excluded)' : ''}
+                </span>
               ))}
             </div>
           </>
@@ -2082,6 +2143,16 @@ function Review() {
               <strong>{p?.name || 'New project'}</strong>{' '}
               {p && <small className={'review-mode mode-' + p.mode}>{permissions[p.mode]}</small>}
               <p>{t.text}</p>
+              <ProfileLine
+                profile={assignments[i]}
+                source={
+                  t.profile
+                    ? 'task override'
+                    : settings.projectAgents?.[agentKey(p?.path)]
+                      ? 'project default'
+                      : 'app default'
+                }
+              />
               {(t.evidence || p?.context) && (
                 <details>
                   <summary>Context sent to agents</summary>
@@ -2101,6 +2172,7 @@ function Review() {
         </label>
       )}
       <h3>Use agents</h3>
+      <p>Auto can use any selected agent. Assigned tasks stay with their chosen provider.</p>
       <div className="line wrap">
         {data.agents.map((a) => (
           <button
@@ -2409,6 +2481,9 @@ function Run() {
                   {item.name} · {t?.status || r.status}
                 </summary>
                 <p>{item.text}</p>
+                {item.assignment && (
+                  <ProfileLine profile={item.assignment} source={t?.agents?.map(agentName).join(' + ')} />
+                )}
                 {t && (
                   <>
                     {[t.done, t.note, t.questions, t.spec, t.notes].filter(Boolean).map((s, k) => (

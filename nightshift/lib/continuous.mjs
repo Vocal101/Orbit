@@ -1,3 +1,4 @@
+import { profileFor, accepts } from './profiles.mjs'
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -189,10 +190,11 @@ export function runPatch(r, index) {
 
 // Keep the review-time ranking and project guidance for this shift. Re-read
 // the permissions, dismissals and completed IDs before admitting each batch.
-export function nextBatch(settings, approved, fresh, previous, remaining) {
+export function nextBatch(settings, approved, fresh, previous, remaining, agents = ['claude', 'codex']) {
   const byId = new Map(fresh.map((p) => [p.id, p]))
   const projects = []
   for (const original of approved) {
+    if (!accepts(profileFor(settings, original.path), agents)) continue
     const current = byId.get(original.id)
     if (!current || current.path !== original.path || current.stale) continue
     const findings = [...current.findings, ...original.findings.filter((f) => f.kind === 'Session')]
@@ -206,6 +208,7 @@ export function nextBatch(settings, approved, fresh, previous, remaining) {
     const p = approved.find((p) => p.id === t.project)
     return {
       ...t,
+      assignment: profileFor(settings, p.path, t),
       mode: 'autonomous',
       name: p.name,
       path: p.path,
@@ -217,15 +220,19 @@ export function nextBatch(settings, approved, fresh, previous, remaining) {
 
 // Only include explicit pins for eligible autonomous projects. Refill any
 // open seats with fresh findings, keeping the normal priority order.
-export function bedtimePlan(settings, approved, fresh, limit) {
+export function bedtimePlan(settings, approved, fresh, limit, agents = ['claude', 'codex']) {
   const projects = new Map(approved.map((p) => [p.id, p]))
   const pins = settings.tasks
-    .filter((t) => projects.has(t.project))
+    .filter(
+      (t) =>
+        projects.has(t.project) && accepts(profileFor(settings, projects.get(t.project).path, t), agents),
+    )
     .slice(0, limit)
     .map((t) => {
       const p = projects.get(t.project)
       return {
         ...t,
+        assignment: profileFor(settings, p.path, t),
         name: p.name,
         path: p.path,
         mode: p.mode,
@@ -236,5 +243,5 @@ export function bedtimePlan(settings, approved, fresh, limit) {
   const free = Math.min(limit, settings.n) - pins.length
   if (free <= 0) return pins
   const rest = approved.filter((p) => !pins.some((t) => t.project === p.id))
-  return pins.concat(nextBatch(settings, rest, fresh, pins, free))
+  return pins.concat(nextBatch(settings, rest, fresh, pins, free, agents))
 }

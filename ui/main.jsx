@@ -1,3 +1,5 @@
+import { ProfileSettings, ProfileEditor } from './profile'
+import { automatic, profileFor, agentKey } from '../nightshift/lib/profiles.mjs'
 import { WakeButton, WakeDialog } from './wake'
 import { Portrait } from './office'
 import { useEffect, useState, useRef, useMemo } from 'react'
@@ -578,6 +580,7 @@ function Project({ id }) {
           </button>
         )}
       </div>
+      {p.path && <ProfileSettings key={p.id} path={p.path} />}
       <div className="facts">
         <div>
           Tokens<b>{count(total(p.sessions, tokens))}</b>
@@ -638,14 +641,23 @@ function SearchBox() {
 }
 function NewSession({ path, id }) {
   const { data, providers, projects, launch } = useApp()
-  const [who, set] = useState(id || data.cli[0]),
+  const [override, set] = useState(null),
     [dir, change] = useState(path || data.home)
+  const inherited = profileFor(data.night, dir)
+  const preferred = inherited.provider === 'auto' ? data.cli[0] : inherited.provider
+  const who = override?.provider || id || preferred
+  const profile = override || (who === inherited.provider ? inherited : { ...automatic, provider: who })
+  const source = data.night.projectAgents?.[agentKey(dir)] ? 'project' : 'app'
   const [capture, setCapture] = useState(true)
   return (
     <Dialog title="New session">
       <div className="choices">
         {data.cli.map((p) => (
-          <button key={p} className={who === p ? 'chosen' : ''} onClick={() => set(p)}>
+          <button
+            key={p}
+            className={who === p ? 'chosen' : ''}
+            onClick={() => set(p === inherited.provider ? inherited : { ...automatic, provider: p })}
+          >
             <Logo id={p} size={22} />
             {providers[p]?.name}
             {who === p && <Check size={16} />}
@@ -668,6 +680,25 @@ function NewSession({ path, id }) {
           ))}
         </datalist>
       </label>
+      {who && (
+        <ProfileEditor
+          locked
+          title={
+            override || (id && id !== preferred)
+              ? 'Session override'
+              : source === 'project'
+                ? 'Project default'
+                : 'App default'
+          }
+          value={profile}
+          onChange={set}
+        />
+      )}
+      {override && (
+        <button className="btn" onClick={() => set(null)}>
+          Reset session options
+        </button>
+      )}
       <p>
         Opens an interactive session in Windows Terminal with your existing sign-in. Orbit picks it up when
         the first activity is logged.
@@ -678,7 +709,11 @@ function NewSession({ path, id }) {
           Show limits with Orbit’s status line for this session
         </label>
       )}
-      <button disabled={!who || !dir} className="btn primary" onClick={() => launch(who, dir, null, capture)}>
+      <button
+        disabled={!data.cli.includes(who) || !dir}
+        className="btn primary"
+        onClick={() => launch(who, dir, null, capture, profile)}
+      >
         <SquareTerminal size={16} />
         Open terminal
       </button>
@@ -759,6 +794,7 @@ function Settings() {
   const { data, modal, run } = useApp()
   return (
     <div className="stack">
+      <ProfileSettings />
       <SceneSettings />
       <section className="card inset">
         <h2>Local connections</h2>
@@ -938,9 +974,9 @@ function App() {
   function dismiss() {
     modal(null)
   }
-  function launch(provider, path, id, captureLimits = true) {
+  function launch(provider, path, id, captureLimits = true, profile) {
     run(async () => {
-      await api('session', { provider, path, id, captureLimits })
+      await api('session', { provider, path, id, captureLimits, profile })
       dismiss()
       go('Sessions')
     }, 'Terminal requested')

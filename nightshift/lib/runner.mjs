@@ -1,6 +1,7 @@
+import { automatic, profileArgs, accepts } from './profiles.mjs'
 import fs from 'node:fs'
 import path, { join } from 'node:path'
-import { spawn, execFile } from 'node:child_process'
+import { spawn, execFile, execFileSync } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import { promisify } from 'node:util'
 import { info, read, entries, inside } from './common.mjs'
@@ -15,7 +16,41 @@ const paths = [
 ].filter(path.isAbsolute)
 const codexNative =
   'node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe'
+// A desktop installation and npm can provide different CLI versions.
+// Resolve the signed-in Windows package once. Never pick an arbitrary executable
+// from a project folder and never modify the user's PATH or installed CLIs.
+let desktopCli
+export function detectDesktopCli() {
+  if (process.platform !== 'win32' || process.env.CODEX_HOME || desktopCli) return
+  try {
+    const options = {
+      windowsHide: true,
+      timeout: 4000,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }
+    const ps = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
+    const folder = execFileSync(
+      ps,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "(Get-AppxPackage -Name OpenAI.Codex | Where-Object PublisherId -EQ '2p2nqsd0c76g0' | Select-Object -First 1).InstallLocation",
+      ],
+      options,
+    ).trim()
+    if (!path.isAbsolute(folder)) return
+    const candidate = join(folder, 'app/resources/codex.exe')
+    if (!info(candidate)?.isFile()) return
+    const installed = locate('codex')
+    const version = (file) => execFileSync(file, ['--version'], options).match(/\d+\.\d+\.\d+/)?.[0] || '0'
+    if (!installed || version(candidate).localeCompare(version(installed), 'en', { numeric: true }) > 0)
+      desktopCli = candidate
+  } catch {}
+}
 export function locate(name) {
+  if (name === 'codex' && desktopCli && info(desktopCli)?.isFile()) return desktopCli
   const candidates = paths.flatMap((p) =>
     name === 'codex' ? [join(p, codexNative), join(p, 'codex.exe')] : [join(p, 'claude.exe')],
   )
@@ -45,7 +80,7 @@ export function env(dir) {
     delete e[k]
   return e
 }
-export function config(opts = {}, commands) {
+export function config(opts = {}, commands, assignments = []) {
   const cmds = commands || {
     codex: [
       locate('codex') || 'codex',
@@ -79,7 +114,21 @@ export function config(opts = {}, commands) {
       }),
     ],
   }
-  return `[sources]
+  const routes = assignments
+    .map((profile) => {
+      if (!accepts(profile, opts.agents)) throw Error('The assigned agent is not selected.')
+      const args = profileArgs(profile)
+      return [
+        '[[orbit_tasks]]',
+        'provider = ' + JSON.stringify(profile.provider),
+        'args = ' + JSON.stringify(args),
+        '',
+      ].join('\n')
+    })
+    .join('')
+  return (
+    routes +
+    `[sources]
 only = []
 [handoff]
 questions = true
@@ -93,6 +142,7 @@ enabled = false
 [agents.gemini]
 enabled = false
 `
+  )
 }
 export async function connectionStatus(store) {
   const dir = join(store, 'agents')
@@ -256,7 +306,8 @@ export async function launch(r, save, opts = {}) {
   r.bases = {}
   try {
     if (!info(engine)) throw Error('Build the local engine before running.')
-    const lines = []
+    const lines = [],
+      assignments = []
     const unavailable = new Map()
     r.skipped = []
     for (const [index, item] of r.items.entries()) {
@@ -297,6 +348,7 @@ export async function launch(r, save, opts = {}) {
         r.skipped.push({ index, reason: unavailable.get(item.project) })
         continue
       }
+      assignments.push(item.assignment || automatic)
       lines.push(pin(item, dest))
     }
     if (stopping()) {
@@ -305,7 +357,7 @@ export async function launch(r, save, opts = {}) {
     }
     if (!lines.length) throw Error('No project copies could be prepared.')
     fs.writeFileSync(join(dir, 'queue.md'), lines.join('\n') + '\n')
-    fs.writeFileSync(join(dir, 'config.toml'), config(r.options, opts.commands))
+    fs.writeFileSync(join(dir, 'config.toml'), config(r.options, opts.commands, assignments))
     r.status = r.options.at ? 'Scheduled' : 'Running'
     const code = await new Promise((resolve, reject) => {
       const child = spawn(engine, argsFor(r, opts.dry), {

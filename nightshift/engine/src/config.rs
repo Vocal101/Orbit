@@ -23,6 +23,22 @@ pub struct Config {
     pub stops: BTreeMap<String, StopCondition>,
     pub agents: BTreeMap<String, AgentOverride>,
     pub handoff: Handoff,
+    pub orbit_tasks: Vec<OrbitTask>,
+}
+
+/// Positional routing for Orbit's private, fixed queue. CLI arguments are
+/// supplied by Orbit alongside its command templates, never by task text.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrbitTask {
+    pub provider: String,
+    pub args: Vec<String>,
+}
+
+impl OrbitTask {
+    pub fn accepts(&self, name: &str) -> bool {
+        self.provider == "auto" || self.provider == name
+    }
 }
 
 /// What an unattended run may leave for the user to finish, off unless asked for:

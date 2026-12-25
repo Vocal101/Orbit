@@ -10,7 +10,7 @@ use chrono::{DateTime, Local};
 
 use crate::agents::{self, Agent, UsageKind};
 use crate::awake::Awake;
-use crate::config::Config;
+use crate::config::{Config, OrbitTask};
 use crate::events::Log;
 use crate::ideas::{self, Candidate};
 use crate::limits::Matcher;
@@ -65,6 +65,7 @@ impl AgentState {
 }
 
 struct Shared {
+    assignments: Vec<OrbitTask>,
     tasks: Vec<Task>,
     /// Tasks whose question was already announced, so three idle workers say it once.
     announced: std::collections::BTreeSet<String>,
@@ -445,6 +446,17 @@ pub fn run(cfg: &Config, opts: Options) -> Result<()> {
     if let Some(only) = &opts.only_agents {
         runnable.retain(|a| only.contains(&a.name));
     }
+    if !cfg.orbit_tasks.is_empty() {
+        if cfg.orbit_tasks.len() != opts.max_tasks {
+            bail!("Orbit queue size does not match its agent assignments");
+        }
+        for entry in &cfg.orbit_tasks {
+            if !runnable.iter().any(|a| entry.accepts(&a.name)) {
+                bail!("The assigned agent {} is unavailable", entry.provider);
+            }
+        }
+        runnable.retain(|a| cfg.orbit_tasks.iter().any(|e| e.accepts(&a.name)));
+    }
     if runnable.is_empty() {
         if let Some(only) = &opts.only_agents {
             // Name the first word of each command, not just the agent: a custom
@@ -745,6 +757,9 @@ pub fn run(cfg: &Config, opts: Options) -> Result<()> {
         log.emit("note", "", "", &wait_line(wait.len(), opts.max_tasks));
     }
 
+    if !cfg.orbit_tasks.is_empty() && task_list.len() != cfg.orbit_tasks.len() {
+        bail!("The reviewed queue changed. Check agent assignments before retrying.");
+    }
     let want = opts
         .first_pick
         .min(opts.max_tasks)
@@ -892,6 +907,7 @@ pub fn run(cfg: &Config, opts: Options) -> Result<()> {
     }
 
     let shared = Mutex::new(Shared {
+        assignments: cfg.orbit_tasks.clone(),
         tasks: task_list,
         announced: std::collections::BTreeSet::new(),
         agents: states,
@@ -1100,7 +1116,17 @@ fn any_takeable(tasks: &[Task]) -> bool {
         .any(|t| t.status == Status::Pending && t.waiting_on_user().is_none())
 }
 
+#[cfg(test)]
 fn choose(tasks: &[Task], me: &str, ready_peers: &[&str]) -> Option<usize> {
+    choose_routed(tasks, me, ready_peers, &[])
+}
+
+fn choose_routed(
+    tasks: &[Task],
+    me: &str,
+    ready_peers: &[&str],
+    assignments: &[OrbitTask],
+) -> Option<usize> {
     let open = |t: &&Task| {
         let should_yield = t.limited_by.iter().any(|a| a == me)
             && ready_peers
@@ -1114,7 +1140,18 @@ fn choose(tasks: &[Task], me: &str, ready_peers: &[&str]) -> Option<usize> {
     tasks
         .iter()
         .enumerate()
-        .filter(|(_, t)| open(t))
+        .filter(|(i, t)| {
+            if let Some(route) = assignments.get(*i) {
+                // A pinned provider must not yield its own task to an unrelated
+                // peer on quota reset, even if that peer has spare capacity.
+                if route.provider != "auto" {
+                    return route.accepts(me)
+                        && t.status == Status::Pending
+                        && t.waiting_on_user().is_none();
+                }
+            }
+            open(t)
+        })
         .min_by_key(|(_, t)| (t.failures, t.last_agent.as_deref() != Some(me), t.runs))
         .map(|(i, _)| i)
 }
@@ -1135,7 +1172,17 @@ fn worker(i: usize, shared: &Mutex<Shared>, log: &Log, opts: &Options, night: &P
             break;
         }
         let (blocked, stop_until, retired) = {
-            let s = lock();
+            let mut s = lock();
+            if !s.assignments.is_empty()
+                && !s.tasks.iter().enumerate().any(|(index, t)| {
+                    s.assignments[index].accepts(me)
+                        && (t.status == Status::Running
+                            || (t.status == Status::Pending && t.waiting_on_user().is_none()))
+                })
+            {
+                s.agents[i].retired = true;
+                break;
+            }
             (
                 s.agents[i].blocked_until,
                 s.agents[i].stop_until,
@@ -1312,15 +1359,15 @@ fn worker(i: usize, shared: &Mutex<Shared>, log: &Log, opts: &Options, night: &P
                 })
                 .map(|(_, a)| a.agent.name.as_str())
                 .collect();
-            match choose(&s.tasks, me, &ready_peers) {
+            match choose_routed(&s.tasks, me, &ready_peers, &s.assignments) {
                 Some(idx) => {
                     s.tasks[idx].status = Status::Running;
-                    Some((idx, s.tasks[idx].clone()))
+                    Some((idx, s.tasks[idx].clone(), s.assignments.get(idx).cloned()))
                 }
                 None => None,
             }
         };
-        let Some((idx, task)) = picked else {
+        let Some((idx, task, assignment)) = picked else {
             let refill = {
                 let mut s = lock();
                 let ok = !s.refilling
@@ -1540,6 +1587,11 @@ fn worker(i: usize, shared: &Mutex<Shared>, log: &Log, opts: &Options, night: &P
             break;
         };
 
+        // Keep the provider's reusable command clean across tasks and retries.
+        let mut task_agent = agent.clone();
+        if let Some(entry) = assignment {
+            task_agent.command.extend(entry.args);
+        }
         if let Some(prev) = task.last_agent.as_deref()
             && prev != me
         {
@@ -1667,7 +1719,13 @@ fn worker(i: usize, shared: &Mutex<Shared>, log: &Log, opts: &Options, night: &P
             stop_action.unwrap_or(TickAction::Continue)
         };
         let outcome = runner::invoke(
-            &agent, &matcher, &prompt, &task.dir, &log_path, deadline, &mut tick,
+            &task_agent,
+            &matcher,
+            &prompt,
+            &task.dir,
+            &log_path,
+            deadline,
+            &mut tick,
         );
         let late_stop = finish_pending_stop(&mut stop_pending);
         // `runner::invoke` has ended the agent and its tools, and no other worker can claim the
@@ -2074,6 +2132,26 @@ mod tests {
         assert_eq!(choose(&list, "codex", &[]), Some(1));
         list[1].status = Status::Done;
         assert_eq!(choose(&list, "codex", &[]), Some(0));
+    }
+
+    #[test]
+    fn explicit_routes_never_handoff_to_a_different_provider() {
+        let mut tasks = vec![
+            task("a", Status::Pending, None, 0),
+            task("b", Status::Pending, None, 0),
+        ];
+        let routes = ["claude", "codex"].map(|name| OrbitTask {
+            provider: name.to_string(),
+            args: vec![],
+        });
+        tasks[0].limited_by.push("claude".into());
+        assert_eq!(choose_routed(&tasks, "codex", &[], &routes), Some(1));
+        assert_eq!(
+            choose_routed(&tasks, "claude", &["codex"], &routes),
+            Some(0)
+        );
+        tasks[1].status = Status::Done;
+        assert_eq!(choose_routed(&tasks, "codex", &[], &routes), None);
     }
 
     #[test]
