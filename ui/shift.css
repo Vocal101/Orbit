@@ -884,6 +884,69 @@
   dialog.wide {
     width: min(670px, 95vw);
   }
+  dialog.wide:has(.result-task) {
+    width: min(840px, 95vw);
+    max-width: 95vw;
+  }
+  .result-task > summary small {
+    display: block;
+    margin: 6px 0 0 18px;
+    line-height: 1.45;
+    color: #bdbdcb;
+    font-weight: 440;
+  }
+  .result-task .file-review {
+    margin: 14px 0;
+  }
+  .body .file-review .nsPath {
+    margin: 18px 0 6px;
+  }
+  .diff-files {
+    margin: 6px 0;
+    padding: 0;
+    font-size: 13px;
+  }
+  .diff-files li {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    padding: 5px 0;
+  }
+  .diff-files b {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .diff-files ins, .diff-files del {
+    text-decoration: none;
+  }
+  pre.diff {
+    white-space: pre;
+    overflow: auto;
+    max-height: 42vh;
+    background: #0f1118;
+    padding: 8px 0;
+    tab-size: 4;
+    display: grid;
+    grid-template-columns: minmax(100%, max-content);
+  }
+  .diff span {
+    padding: 0 12px;
+    min-height: 1.55em;
+  }
+  .diff .addition, .diff-files ins {
+    color: #94efbf;
+  }
+  .diff .deletion, .diff-files del {
+    color: #ffacac;
+  }
+  .diff .addition { background: #143128; }
+  .diff .deletion { background: #391f2a; }
+  .diff .hunk { background: #242447; color: #cebdff; }
+  .body .context-help {
+    float: none;
+    display: block;
+    margin-top: 7px;
+  }
   dialog > div {
     max-height: 89dvh;
     display: flex;

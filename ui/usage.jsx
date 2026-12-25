@@ -1,5 +1,5 @@
 import { WakeButton } from './wake'
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -15,6 +15,7 @@ import {
   count,
   full,
   date,
+  clock,
   ago,
   days,
   dayKey,
@@ -264,6 +265,96 @@ export function Providers() {
     </section>
   )
 }
+export function ResetReminders({ list = false }) {
+  const { prefs, configure, providers, toast } = useApp()
+  const notified = useRef(new Set())
+  const due = (prefs.reminders || []).filter((k) => Number(k.split('/')[2]) <= Date.now())
+  function message(k) {
+    const [provider, minutes] = k.split('/')
+    return (
+      (providers[provider]?.name || provider) +
+      ' · ' +
+      (minutes === '300' ? '5-hour' : minutes === '10080' ? 'Weekly' : minutes + ' min') +
+      ' reset time reached'
+    )
+  }
+  useEffect(() => {
+    if (list) return
+    const fresh = due.filter((k) => {
+      if (notified.current.has(k)) return false
+      notified.current.add(k)
+      try {
+        if (localStorage.getItem('orbit-reset-' + k)) return false
+        localStorage.setItem('orbit-reset-' + k, '1')
+      } catch {}
+      return true
+    })
+    if (!fresh.length) return
+    toast(fresh.map(message).join(' · '))
+    window.chrome?.webview?.postMessage('quota-reset')
+  }, [due.join(','), list])
+  if (!list) return null
+  return due.map((k) => (
+    <div className="item" key={k}>
+      <Clock3 size={16} />
+      <span className="desc">
+        <strong>{message(k)}</strong>
+        <small>{date(+k.split('/')[2], true)}</small>
+      </span>
+      <button
+        className="link"
+        onClick={() => {
+          configure({ reminders: prefs.reminders.filter((id) => id !== k) })
+          try {
+            localStorage.removeItem('orbit-reset-' + k)
+          } catch {}
+        }}
+      >
+        Dismiss
+      </button>
+    </div>
+  ))
+}
+
+function Projection({ w, provider }) {
+  const { prefs, configure, data } = useApp()
+  if (!w.reset || w.reset <= Date.now()) return null
+  const f = w.forecast
+  const id = [provider, w.minutes, w.reset].join('/')
+  const reminders = prefs.reminders || []
+  const on = reminders.includes(id)
+  const when = (t) => (new Date(t).toDateString() === new Date().toDateString() ? clock(t) : date(t, true))
+  const weekly = data.limits[provider].find((l) => l.minutes === 10080)
+  const suggest =
+    f?.start > Date.now() &&
+    ['codex', 'claude'].includes(provider) &&
+    (!weekly || (weekly.used < 75 && weekly.reset > Date.now() && !weekly.forecast?.limit))
+  return (
+    <section className="projection">
+      {f && (
+        <p title={'Estimate from provider readings over ' + duration(f.elapsed)}>
+          {f.limit
+            ? 'At this pace, you’ll reach the limit around ' + when(f.limit) + '.'
+            : 'At this pace, about ' + f.left + '% will remain at reset.'}
+          {suggest && <span>Try starting Night Shift at {when(f.start)} for an hour before reset.</span>}
+        </p>
+      )}
+      <label title="Orbit will remind you at this provider’s reported reset time.">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={() =>
+            configure({
+              reminders: on ? reminders.filter((k) => k !== id) : [...reminders, id],
+            })
+          }
+        />
+        Notify me at this reset
+      </label>
+    </section>
+  )
+}
+
 export function Limits({ p }) {
   const { data, modal } = useApp()
   const rows = data.limits[p.id] || []
@@ -304,6 +395,7 @@ export function Limits({ p }) {
             </span>
             <span>Updated {ago(w.seen).toLowerCase()}</span>
           </div>
+          <Projection w={w} provider={p.id} />
         </div>
       ))}
       {p.id === 'claude' && (
@@ -421,7 +513,8 @@ export function Usage() {
       <p className="note">
         Totals include input, cache reads, cache writes and output recorded in local sessions and sub-agents.
         Provider shares use the selected period. The change compares it with the preceding {span} days. Plan
-        limits come from separate provider readings. Today is still in progress.
+        limits come from separate provider readings. Estimates use recent changes within the same window.
+        Reset reminders appear in Orbit and can also appear on Windows while the desktop window is open.
       </p>
     </div>
   )

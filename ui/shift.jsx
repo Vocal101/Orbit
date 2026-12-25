@@ -8,6 +8,7 @@ import {
   automatic,
 } from '../nightshift/lib/profiles.mjs'
 import { WakeButton } from './wake'
+import { handoff } from './handoff'
 import { useState as use, useEffect, useRef, createContext, useContext } from 'react'
 import { useApp as useOrbit, key, Logo } from './shared'
 import {
@@ -260,7 +261,10 @@ export function Night() {
         action === 'settings' ||
         action === 'stop' ||
         action === 'schedule' ||
-        action === 'skipNight'
+        action === 'skipNight' ||
+        action === 'answer' ||
+        action === 'decide' ||
+        action === 'reviewed'
       )
         orbit.refresh()
       return d
@@ -303,12 +307,23 @@ export function Night() {
     }
   }, [])
   useEffect(() => {
-    if (!data || !orbit.nightPath) return
-    const p = orderProjects(data).find((p) => key(p.path) === key(orbit.nightPath))
-    if (p) show({ type: 'task', project: p.id })
-    else toast('This project is no longer in the latest sweep.')
-    orbit.clearNightPath()
-  }, [data, orbit.nightPath])
+    const target = orbit.nightTarget
+    if (!data || !target) return
+    if (target.run) {
+      setTab('Run history')
+      show({ type: 'run', id: target.run })
+    } else if (target.session) {
+      if (!data.scan.finished && data.progress) return
+      const eligible = orderProjects(data).filter((p) => p.mode !== 'disabled')
+      const item = handoff(target.session, target.detail, eligible, target.provider)
+      show({ type: 'task', item, fromSession: target.session.cwd || '' })
+    } else {
+      const p = orderProjects(data).find((p) => key(p.path) === key(target.path))
+      if (p) show({ type: 'task', project: p.id })
+      else toast('This project is no longer in the latest sweep.')
+    }
+    orbit.clearNightTarget()
+  }, [data, orbit.nightTarget])
   if (!data)
     return (
       <div className="shift">
@@ -1614,13 +1629,15 @@ function Project() {
 }
 
 function Task() {
-  const { s, projects: all, plan, modal, save, close, toast } = useApp()
+  const { s, projects: all, plan, modal, save, close, toast, act, data } = useApp()
   const projects = all.filter((p) => p.mode !== 'disabled')
+  const session = modal.fromSession !== undefined
   const t = modal.item,
     idx = modal.index ?? -1,
     exists = idx >= 0
   const [project, pick] = use(t?.project ?? modal.project ?? projects.find((p) => !p.stale)?.id ?? ''),
     [text, change] = use(t?.text || ''),
+    [evidence, setEvidence] = use(t?.evidence || ''),
     [pos, position] = use(exists ? idx : 0),
     [profile, setProfile] = use(t?.profile || null)
   const projectPath = projects.find((p) => p.id === project)?.path
@@ -1631,7 +1648,11 @@ function Task() {
       profile,
       text,
       project,
-      ...(t && t.project !== project ? { evidence: '', source: 'Manual' } : {}),
+      ...(session
+        ? { evidence }
+        : t && t.project !== project
+          ? { evidence: '', source: 'Manual', reply: undefined }
+          : {}),
     }
     const patch = {}
     if (remove) {
@@ -1653,14 +1674,20 @@ function Task() {
     }
   }
   return (
-    <Modal title={exists ? 'Edit task' : 'Add task'}>
+    <Modal title={session ? 'Send to Night Shift' : exists ? 'Edit task' : 'Add task'}>
+      {session && (
+        <p>
+          {t.source}
+          {key(modal.fromSession) !== key(projectPath) && ' · ' + (modal.fromSession || 'Unknown folder')}
+        </p>
+      )}
       <div className="formrow">
         <label>
           Project
           <select value={project} onChange={(e) => pick(e.target.value)}>
-            <option value="">New project</option>
+            <option value="">{session ? 'Choose project' : 'New project'}</option>
             {projects.map((p) => (
-              <option value={p.id} key={p.id}>
+              <option value={p.id} key={p.id} disabled={session && p.stale}>
                 {p.name}
               </option>
             ))}
@@ -1677,6 +1704,19 @@ function Task() {
           </select>
         </label>
       </div>
+      {session &&
+        (!projectPath || projects.find((p) => p.id === project)?.stale ? (
+          <div className="hint">
+            Select an available project. If the folder is missing, check your scan folders and permissions.
+            <button className="text" disabled={!!data.progress} onClick={() => act('sweep')}>
+              {data.progress ? 'Scanning…' : 'Run sweep'}
+            </button>
+          </div>
+        ) : (
+          <p className="nsPath">
+            {projectPath} · {permissions[projects.find((p) => p.id === project).mode]}
+          </p>
+        ))}
       <label>
         Task instructions
         <textarea
@@ -1697,7 +1737,22 @@ function Task() {
           profile: profileFor(s, projectPath),
         }}
       />
-      {t?.evidence && project === t.project && (
+      {session && (
+        <label>
+          Session context · optional
+          <textarea
+            rows={4}
+            maxLength={1500}
+            value={evidence}
+            onChange={(e) => setEvidence(e.target.value)}
+          />
+          <small className="context-help">
+            Review this excerpt before sharing it with the selected agent.
+          </small>
+        </label>
+      )}
+      {t?.reply && project === t.project && <Reply reply={t.reply} />}
+      {!session && t?.evidence && project === t.project && (
         <div className="hint">
           <small>Source · {t.source}</small>
           <p>{t.evidence}</p>
@@ -1717,7 +1772,11 @@ function Task() {
             Remove
           </button>
         )}
-        <button className="nsBtn primary end" disabled={!text.trim()} onClick={() => submit()}>
+        <button
+          className="nsBtn primary end"
+          disabled={!text.trim() || (session && !projects.some((p) => p.id === project && !p.stale))}
+          onClick={() => submit()}
+        >
           {exists ? 'Save task' : 'Add to queue'}
         </button>
       </footer>
@@ -2153,11 +2212,12 @@ function Review() {
                       : 'app default'
                 }
               />
-              {(t.evidence || p?.context) && (
+              {(t.evidence || t.reply || p?.context) && (
                 <details>
                   <summary>Context sent to agents</summary>
                   <p>{p?.context}</p>
                   <p>{t.evidence}</p>
+                  {t.reply && <Reply reply={t.reply} />}
                 </details>
               )}
             </li>
@@ -2387,6 +2447,209 @@ function HistoryPage() {
     </>
   )
 }
+function Reply({ reply }) {
+  return (
+    <div className="hint">
+      <strong>Your decision</strong>
+      <p>{reply.answer}</p>
+      <details>
+        <summary>Earlier question and progress</summary>
+        <pre>
+          {reply.question}
+          {'\n'}
+          {reply.progress}
+        </pre>
+      </details>
+    </div>
+  )
+}
+function Answer({ task, current, index }) {
+  const { act, data, toast } = useApp()
+  const [answer, set] = use('')
+  const [busy, setBusy] = use(false)
+  const saved = current.answers?.[index]
+  async function submit() {
+    setBusy(true)
+    const result = await act('answer', { id: current.id, index, answer, version: data.version })
+    if (result) toast('Answer saved and task pinned to the queue')
+    setBusy(false)
+  }
+  return (
+    <div className="hint">
+      <strong>{saved ? 'Requeued with your answer' : 'Agent needs your input'}</strong>
+      <pre>{task.questions || task.note || 'Waiting for your decision'}</pre>
+      {saved ? (
+        <p>{saved}</p>
+      ) : (
+        <>
+          <label>
+            Your answer
+            <textarea
+              maxLength={1500}
+              rows={3}
+              value={answer}
+              onChange={(e) => set(e.target.value)}
+              placeholder="Include the question numbers if there are several."
+            />
+          </label>
+          <p>
+            The next attempt uses a fresh project copy with your decision and earlier notes. Review any
+            partial changes separately.
+          </p>
+          <button className="nsBtn primary" disabled={!answer.trim() || busy} onClick={submit}>
+            Requeue with answer
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function PatchReview({ current, index, row, item, download }) {
+  const { act, toast } = useApp()
+  const id = current.id
+  const [preview, set] = use(null)
+  const [busy, pending] = use(false)
+  const [confirm, ask] = use(false)
+  const [error, fail] = use('')
+  const decision = current.decisions?.[index]
+  async function check() {
+    pending(true)
+    ask(false)
+    fail('')
+    set(null)
+    try {
+      set(await api('preview', { id, index }))
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      pending(false)
+    }
+  }
+  async function decide(choice) {
+    pending(true)
+    const ok = await act('decide', { id, index, choice, hash: preview?.hash })
+    if (ok)
+      toast(
+        choice === 'apply'
+          ? 'Applied to the working folder'
+          : choice === 'discard'
+            ? 'Discarded. The original result is still available.'
+            : 'Patch restored',
+      )
+    ask(false)
+    set(null)
+    pending(false)
+  }
+  if (row && !row.files.length && !row.unavailable) return <p>No file changes found.</p>
+  const overlaps = row?.overlaps.filter((i) => current.decisions?.[i] !== 'Discarded')
+  return (
+    <section className="file-review">
+      <div className="line actions">
+        {decision ? (
+          <strong>{decision}</strong>
+        ) : (
+          <button className="nsBtn" disabled={busy} onClick={check}>
+            <Code2 />
+            {busy ? 'Working…' : preview ? 'Recheck changes' : 'Review patch'}
+          </button>
+        )}
+        <button className="text" onClick={() => download(index)}>
+          <Download />
+          Export Git patch
+        </button>
+        {decision === 'Discarded' && (
+          <button className="text" disabled={busy} onClick={() => decide('restore')}>
+            Restore
+          </button>
+        )}
+      </div>
+      {error && (
+        <p className="warning" role="alert">
+          {error}
+        </p>
+      )}
+      {!decision && !!overlaps?.length && (
+        <p className="warning">
+          Also edited by {overlaps.map((i) => 'task ' + (i + 1)).join(', ')}. Review shared files together.
+        </p>
+      )}
+      {preview && !decision && (
+        <>
+          <p className="nsPath">{item.path}</p>
+          <ul className="diff-files">
+            {preview.files.map((f) => (
+              <li key={f.name}>
+                <span>{f.name}</span>
+                {f.add === '-' ? (
+                  <small>Binary</small>
+                ) : (
+                  <b>
+                    <ins>+{f.add}</ins> <del>−{f.del}</del>
+                  </b>
+                )}
+              </li>
+            ))}
+          </ul>
+          {preview.diff && (
+            <pre className="diff" tabIndex={0} aria-label="Patch diff">
+              {preview.diff.split('\n').map((line, i) => (
+                <span
+                  key={i}
+                  className={
+                    /^diff --git |^@@/.test(line)
+                      ? 'hunk'
+                      : line.startsWith('+')
+                        ? 'addition'
+                        : line.startsWith('-')
+                          ? 'deletion'
+                          : ''
+                  }
+                >
+                  {line}
+                  {'\n'}
+                </span>
+              ))}
+            </pre>
+          )}
+          {preview.issue ? (
+            <p className="warning" role="alert">
+              {preview.issue}
+            </p>
+          ) : (
+            <p className="nsGreen">
+              {confirm
+                ? 'Apply all listed changes to your original working folder? This won’t stage or commit them.'
+                : 'Applies cleanly to the current folder.'}
+            </p>
+          )}
+          <div className="line actions">
+            {confirm ? (
+              <button className="ghost" disabled={busy} onClick={() => ask(false)}>
+                Cancel
+              </button>
+            ) : (
+              <button className="ghost" disabled={busy} onClick={() => decide('discard')}>
+                <Trash2 />
+                Discard patch
+              </button>
+            )}
+            {!preview.issue && (
+              <button
+                className="nsBtn primary end"
+                disabled={busy}
+                onClick={() => (confirm ? decide('apply') : ask(true))}
+              >
+                {confirm ? 'Confirm apply' : 'Apply patch'}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
 function Run() {
   const {
       modal: { id },
@@ -2394,14 +2657,32 @@ function Run() {
       toast,
       data,
     } = useApp(),
-    [r, set] = use()
+    [r, set] = use(),
+    [inspection, inspect] = use(),
+    [problem, fail] = use('')
   const current = data.runs.find((x) => x.id === id)
+  useEffect(() => {
+    if (!current?.finished) return
+    let ignore = false
+    api('inspection', { id })
+      .then((v) => {
+        if (!ignore) inspect(v)
+      })
+      .catch((e) => {
+        if (!ignore) fail(e.message)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [id, current?.finished])
   useEffect(() => {
     let done = false
     const get = () =>
       api('report', { id })
         .then((x) => !done && set(x))
-        .catch(() => {})
+        .catch((e) => {
+          if (!done) fail(e.message)
+        })
     get()
     if (current?.finished)
       return () => {
@@ -2427,10 +2708,30 @@ function Run() {
   }
   return (
     <Modal title="Run details" wide>
+      {problem && (
+        <p className="warning" role="alert">
+          {problem}
+        </p>
+      )}
+      {!r && !problem && <p>Opening results…</p>}
       {r && (
         <>
           <div className="line actions">
             <h3>{r.status}</h3>
+            {current?.finished &&
+              (current.reviewed ? (
+                <small>Reviewed</small>
+              ) : (
+                <button
+                  className="text"
+                  onClick={async () => {
+                    if (await act('reviewed', { id })) toast('Reviewed. Results stay in Run history.')
+                  }}
+                >
+                  <Check />
+                  Mark reviewed
+                </button>
+              ))}
             <button className="nsBtn end" onClick={() => act('open', { id })}>
               <FolderOpen />
               Results
@@ -2474,26 +2775,50 @@ function Run() {
           )}
           {r.items.map((item, i) => {
             const t = r.tasks[i]
+            const row = inspection?.rows[i]
+            const decision = current?.decisions?.[i]
+            const question = t && (t.status === 'waiting' || t.questions?.trim())
             return (
-              <details key={item.id}>
+              <details key={item.id} className="result-task">
                 <summary>
-                  {t?.batch ? 'Batch ' + t.batch + ' · ' : ''}
-                  {item.name} · {t?.status || r.status}
+                  {i + 1}. {item.name} ·{' '}
+                  {current?.answers?.[i]
+                    ? 'Requeued'
+                    : t?.status || (current?.finished ? 'No report' : r.status)}
+                  {t?.batch ? ' · Batch ' + t.batch : ''}
+                  {decision
+                    ? ' · ' + decision
+                    : row?.files.length
+                      ? ' · ' + row.files.length + (row.files.length === 1 ? ' file' : ' files')
+                      : ''}
+                  {!!row?.overlaps.some((n) => current.decisions?.[n] !== 'Discarded') &&
+                    decision !== 'Discarded' && <span className="amber"> · Shared files</span>}
+                  <small>{item.text.slice(0, 140)}</small>
                 </summary>
-                <p>{item.text}</p>
+                {item.text.length > 140 && <p>{item.text}</p>}
+                {item.reply && <Reply reply={item.reply} />}
                 {item.assignment && (
                   <ProfileLine profile={item.assignment} source={t?.agents?.map(agentName).join(' + ')} />
                 )}
                 {t && (
                   <>
-                    {[t.done, t.note, t.questions, t.spec, t.notes].filter(Boolean).map((s, k) => (
-                      <pre key={k}>{s}</pre>
-                    ))}
+                    {question && current?.finished ? (
+                      <Answer current={current} index={i} task={t} />
+                    ) : (
+                      t.questions && <pre>{t.questions}</pre>
+                    )}
+                    {row && <p>Tests · {row.tests} (agent report)</p>}
+                    {t.done && <pre>{t.done}</pre>}
+                    {t.note && <p>{t.note}</p>}
                     {item.project && current?.finished && t.dir && (
-                      <button className="nsBtn" onClick={() => download(i)}>
-                        <Download />
-                        Export Git patch
-                      </button>
+                      <PatchReview current={current} index={i} item={item} row={row} download={download} />
+                    )}
+                    {(t.spec || t.notes) && (
+                      <details>
+                        <summary>Plan and progress notes</summary>
+                        {t.spec && <pre>{t.spec}</pre>}
+                        {t.notes && <pre>{t.notes}</pre>}
+                      </details>
                     )}
                   </>
                 )}
@@ -2501,7 +2826,7 @@ function Run() {
             )
           })}
           {r.report && (
-            <details open>
+            <details>
               <summary>Run report</summary>
               <pre>{r.report}</pre>
             </details>

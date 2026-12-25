@@ -833,6 +833,21 @@ button.session:hover {
 .nightcard .art {
   background-position: 78% center;
 }
+.briefing .art {
+  min-height: 122px;
+}
+.briefing .art:before {
+  background: linear-gradient(140deg, #17142dba, transparent 60%),
+    linear-gradient(0deg, #f5995d45, transparent 72%);
+}
+.briefing .nighttext {
+  gap: 12px;
+  padding-top: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.briefing .attention {
+  color: #ffca87;
+}
 .session.agent {
   min-height: 85px;
 }
@@ -1023,6 +1038,25 @@ p.inset {
 }
 .window .muted {
   font-size: 12px;
+}
+.projection p {
+  color: #ddd7fb;
+  line-height: 1.5;
+  font-size: 13px;
+  margin: 12px 0 0;
+}
+.projection p span {
+  display: block;
+  color: #b7b6c6;
+}
+.projection label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #bdbfce;
+  margin-top: 10px;
+  cursor: pointer;
 }
 input[type='checkbox'] {
   accent-color: var(--violet);

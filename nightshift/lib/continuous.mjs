@@ -179,10 +179,10 @@ export function runReport(r) {
   return { tasks, folder: r.folder, log: logs.join('\n'), report: reports.join('\n\n') }
 }
 
-export function runPatch(r, index) {
-  if (!r.batches) return patchFile(r, index)
+export function runPatch(r, index, task, namesOnly) {
+  if (!r.batches) return patchFile(r, index, task, namesOnly)
   for (const batch of r.batches) {
-    if (index < batch.items.length) return patchFile(batch, index)
+    if (index < batch.items.length) return patchFile(batch, index, task, namesOnly)
     index -= batch.items.length
   }
   throw Error('Snapshot unavailable.')

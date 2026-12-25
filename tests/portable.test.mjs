@@ -127,6 +127,8 @@ test(
       'nightshift/lib/wake.mjs',
       'lib/wake-agent.mjs',
       'lib/model-catalog.mjs',
+      'lib/forecast.mjs',
+      'nightshift/lib/review.mjs',
       'nightshift/lib/profiles.mjs',
     ])
       assert(fs.statSync(resolve(runtime, '../' + asset)).size > 0, asset)

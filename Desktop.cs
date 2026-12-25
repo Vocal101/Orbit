@@ -21,6 +21,7 @@ sealed class Desktop : Form {
     readonly WebView2 view;
     readonly EventWaitHandle activate;
     RegisteredWaitHandle subscription;
+    NotifyIcon reminder;
 
     public static void Run(string url, string dir, string store, EventWaitHandle signal) {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
@@ -70,8 +71,18 @@ sealed class Desktop : Form {
             var core = view.CoreWebView2;
             core.Settings.AreHostObjectsAllowed = false;
             core.WebMessageReceived += (sender, message) => {
-                if (message.Source == origin + "/" && message.WebMessageAsJson == "\"quit\"")
+                if (message.Source != origin + "/") return;
+                if (message.WebMessageAsJson == "\"quit\"")
                     BeginInvoke((Action)Close);
+                if (message.WebMessageAsJson == "\"quota-reset\"") {
+                    if (reminder == null) {
+                        reminder = new NotifyIcon { Icon = Icon, Text = "Orbit" };
+                        reminder.BalloonTipClosed += delegate { reminder.Visible = false; };
+                        reminder.BalloonTipClicked += delegate { activate.Set(); };
+                    }
+                    reminder.Visible = true;
+                    reminder.ShowBalloonTip(6000, "Orbit · Usage", "A plan reset time has arrived. Open Orbit for details.", ToolTipIcon.Info);
+                }
             };
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
@@ -95,6 +106,7 @@ sealed class Desktop : Form {
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e) {
+        if (reminder != null) reminder.Dispose();
         if (subscription != null) subscription.Unregister(null);
         base.OnFormClosed(e);
     }

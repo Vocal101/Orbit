@@ -37,6 +37,10 @@ The integration uses the signed-in CLI's [status-line fields](https://code.claud
 - **New session** opens the selected CLI in Windows Terminal with your existing sign-in and permissions. **Resume in CLI** opens a supported parent thread by its session ID. A desktop-only feature or an unavailable folder can prevent a CLI from resuming a thread.
 - The bell lists recently failed or waiting sessions and runs needing attention. Orbit checks local files about every six seconds. The live indicator requests an extra check.
 
+### Hand a session to Night Shift
+
+Open a session or sub-agent and select **Send to Night Shift**. Orbit matches the most specific enabled project folder and drafts instructions from the session title and unfinished plan steps. Review the path, change the agent if needed and edit or clear the recent activity excerpt. If no folder matches, choose an eligible project or run a sweep. **Add to queue** creates a pinned task. This does not resume the original thread or start a run. Autonomous projects can pick up pins at the next scheduled shift.
+
 ## Usage and reset times
 
 **Usage** covers the most recent 7, 14 or 30 local calendar days including today. Hover on the chart or use its arrow keys to inspect dates. Click legend entries to toggle lines. The change is relative to the preceding equal-length period. Export downloads the selected token measure as daily CSV totals for each provider.
@@ -47,6 +51,14 @@ The provider bars on Overview show each provider's share of the selected token t
 - Claude Code token counts work from local logs. For plan readings, start **New session → Claude Code** with the session status line selected. This only supplies extra settings to that CLI process. Orbit respects an existing custom status line. For sessions launched elsewhere use **Connect limits → Enable status line** and reopen Claude Code. This opt-in change backs up the Claude user settings next to the original. Disconnect in Settings. If you have your own status line the dialog shows the command to integrate with it.
 - Claude Code supplies [rate limits through its status line](https://code.claude.com/docs/en/statusline). Orbit saves the percentages, reading time and reset timestamps. No limits are invented if a subscription or CLI does not expose them. Only the most recent account reading per provider is displayed.
 - Codex turn records, live Claude process metadata and log activity inform the status labels. Open and idle are distinct from running. Sessions without a confirmed live process or a completion event eventually turn idle. Provider changes to local formats can affect coverage.
+
+### Usage forecasts and reminders
+
+While Orbit runs, it keeps a local history of provider percentages and reset times in the index. Forecasts use the change between the earliest and latest recent readings in the same window. They require at least three observations, two increases and a change of at least one percentage point. The short-window estimate uses up to 90 minutes of readings spanning at least 10 minutes and expires after 15 minutes without an update. The weekly estimate uses up to 24 hours spanning at least six hours and expires after two hours. A new reset time or a drop in reported usage starts a fresh series.
+
+An estimate assumes the same pace continues. For a five-hour window with at least 25% projected to remain, Orbit can suggest starting Night Shift an hour before reset. It never changes your schedule. A forecast cannot enforce a budget.
+
+Choose **Notify me at this reset** under a window for a reminder at the reported time. The bell keeps the reminder until dismissed. Windows can show a notification while the desktop window is open. Reopen Orbit to see missed reminders. A reminder indicates that the scheduled time arrived, even if the provider has yet to report a new balance.
 
 ## Agent defaults
 
@@ -122,7 +134,16 @@ Keep the PC awake with Orbit running. Closing the desktop window leaves the serv
 2. **Auto** ranks projects using recent activity, session frequency, uncommitted changes, conflicts and unfinished work. Use **Manual** to restore your own order. Drag a row, use arrow keys on the priority number or open the project to change its rank, name or instructions. Hide projects without touching their files.
 3. **Findings** lets you search and filter evidence, edit suggestions, dismiss or restore them, and queue an item. Auto-fill suggests one task per eligible project, up to three by default. Add tasks for an existing or new project with the plus button. Edit a suggestion to pin it. Choosing a queue position saves the visible order and disables auto-fill.
 4. Open **Agents** to check the local Codex and Claude Code logins, sign in, or refresh connections. **Review run** shows the exact tasks, evidence, project instructions, agents, time budget, per-turn limit and Codex reserve. Select **Now** or the next occurrence of a local time. The start time in **Review run** is one-time. The two agents can process tasks in parallel and hand off work when usage runs out.
-5. Keep Windows awake and Orbit running. You can close the window. **Run history** shows sweep summaries, live run status, controls to stop, activity logs, reports, questions, plans and output folders. Completed tasks leave the queue. Review partial work before retrying. **Export Git patch** downloads committed and tracked changes relative to the initial snapshot. Inspect patches and run `git apply --check` before applying them. Check the results folder for any untracked files and new projects.
+5. Keep Windows awake and Orbit running. You can close the window. **Run history** shows sweep summaries, live run status, controls to stop, activity logs, reports, questions, plans and output folders. Completed tasks leave the queue. Review partial work before retrying. **Export Git patch** downloads changes relative to the initial snapshot. If applying an export manually, inspect the patch and run `git apply --check` first.
+
+### Morning briefing and patch review
+
+After a shift ends, the Night Shift card on **Overview** shows the most recent run’s results. **Review overnight work** opens that run. **Mark reviewed** restores the usual queue and schedule card. Run history keeps all results.
+
+1. Expand a task to read the agent’s summary and test notes. Test labels are inferred from the report. Orbit does not independently rerun the tests. **Shared files** means another task in that run changed at least one of the same files. Check both patches before applying either.
+2. Select **Review patch** to see the affected files and a unified diff. Green lines are additions and red lines are deletions. Orbit checks the current folder with Git. Choose **Apply patch → Confirm apply** to update that folder. Orbit rechecks the patch contents and applicability and leaves the Git index alone. Review and test the resulting changes before committing. **Discard patch** hides that proposal from the count. **Restore** makes it available again.
+3. If a file conflicts, a project has been disabled or a patch contains binary, protected or oversized changes, review it manually using **Results** or **Export Git patch**. Exports include tracked edits and eligible new files. Check the results folder for omitted files. New projects have no destination for automatic application.
+4. For a blocked task, write your decision in **Your answer** and select **Requeue with answer**. Include each question number if needed. Orbit updates an unchanged existing pin or adds one, preserving the original task, its explicit agent preference, the decision and excerpts of the question and progress notes. The next attempt starts from a fresh copy of the project. Inspect and apply any partial work you want to keep before starting it.
 
 ### What runs locally
 

@@ -76,7 +76,7 @@ import {
 import { Night, NightCard } from './night'
 import { Scene } from './scenes'
 import { Crew, ScenePicker, SceneSettings } from './crew'
-import { stats, Chart, Providers, Usage, Limits, Hook } from './usage'
+import { stats, Chart, Providers, Usage, Limits, Hook, ResetReminders } from './usage'
 import './style.css'
 
 const pages = {
@@ -405,7 +405,7 @@ function Filter({ name, list }) {
   )
 }
 function Details({ id }) {
-  const { lookup, children, inspect, providers, modal, run, data, launch } = useApp(),
+  const { lookup, children, inspect, providers, modal, run, data, launch, openNight } = useApp(),
     s = lookup[id],
     kids = children[id] || []
   const [detail, set] = useState(null)
@@ -467,6 +467,16 @@ function Details({ id }) {
           <button className="btn" onClick={() => launch(s.provider, s.cwd, s.id)}>
             <SquareTerminal size={16} />
             Resume in CLI
+          </button>
+        )}
+        {data.night.available && (
+          <button
+            className="btn"
+            disabled={!detail}
+            onClick={() => openNight({ session: s, detail, provider: providers[s.provider].name })}
+          >
+            <MoonStar size={15} />
+            Send to Night Shift
           </button>
         )}
         <button
@@ -872,25 +882,28 @@ function Settings() {
   )
 }
 function Alerts() {
-  const { all, data, go } = useApp()
+  const { all, data, openNight, prefs } = useApp()
   const rows = all.filter(
     (s) => ['Failed', 'Waiting'].includes(s.status) && Date.now() - s.updated < 7 * 86400000,
   )
   return (
     <Dialog title="Needs attention" drawer>
+      <ResetReminders list />
       {data.night.runs
-        .filter((r) => ['Needs review', 'Failed'].includes(r.status))
+        .filter((r) => !r.reviewed && ['Needs review', 'Failed'].includes(r.status))
         .map((r) => (
-          <button key={r.id} className="item" onClick={() => go('Night Shift')}>
+          <button key={r.id} className="item" onClick={() => openNight({ run: r.id })}>
             Night Shift · {r.status} · {date(r.started)}
           </button>
         ))}
       {rows.map((s) => (
         <SessionRow key={s.id} s={s} compact />
       ))}
-      {!rows.length && !data.night.runs.some((r) => ['Needs review', 'Failed'].includes(r.status)) && (
-        <Empty title="All caught up">No failed or waiting sessions in the past week.</Empty>
-      )}
+      {!rows.length &&
+        !prefs.reminders?.some((k) => +k.split('/')[2] <= Date.now()) &&
+        !data.night.runs.some((r) => !r.reviewed && ['Needs review', 'Failed'].includes(r.status)) && (
+          <Empty title="All caught up">No failed or waiting sessions in the past week.</Empty>
+        )}
     </Dialog>
   )
 }
@@ -916,7 +929,7 @@ function App() {
     [prefs, setPrefs] = useState({ view: 'list', paused: false, pins: [] }),
     [menu, toggleMenu] = useState(false),
     [collapsed, collapse] = useState(false),
-    [nightPath, setPath] = useState('')
+    [nightTarget, setTarget] = useState(null)
   const revision = useRef(0),
     migrated = useRef(false),
     preferenceWrite = useRef(Promise.resolve()),
@@ -1032,10 +1045,12 @@ function App() {
     collapse,
     menu,
     toggleMenu,
-    nightPath,
-    clearNightPath: () => setPath(''),
-    queueFor: (p) => {
-      setPath(p)
+    toast,
+    nightTarget,
+    clearNightTarget: () => setTarget(null),
+    queueFor: (path) => state.openNight({ path }),
+    openNight: (target) => {
+      setTarget(target)
       go('Night Shift')
     },
     pin: (p) => {
@@ -1045,11 +1060,13 @@ function App() {
   }
   const Modal = dialogs[dialog?.type],
     list = page === 'Sessions' ? model.sessions : page === 'Projects' ? model.projects : model.agents
-  const alert = model.all.some(
-    (s) => ['Failed', 'Waiting'].includes(s.status) && Date.now() - s.updated < 7 * 86400000,
-  )
+  const alert =
+    prefs.reminders?.some((k) => +k.split('/')[2] <= Date.now()) ||
+    data.night.runs.some((r) => !r.reviewed && ['Needs review', 'Failed'].includes(r.status)) ||
+    model.all.some((s) => ['Failed', 'Waiting'].includes(s.status) && Date.now() - s.updated < 7 * 86400000)
   return (
     <C.Provider value={state}>
+      <ResetReminders />
       <div className={collapsed ? 'shell slim' : 'shell'} data-scenes-paused={prefs.paused}>
         <Sidebar />
         <main>

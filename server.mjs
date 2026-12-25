@@ -25,6 +25,7 @@ let preferences = {
   hasPins: !!prefs.hasPins,
   view: views.includes(prefs.view) ? prefs.view : 'list',
   paused: prefs.paused === true,
+  ...(Array.isArray(prefs.reminders) ? { reminders: prefs.reminders } : {}),
 }
 const settings = join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json')
 const hook = {
@@ -131,8 +132,16 @@ async function api(b, res) {
     }
   }
   if (b.action === 'preferences') {
-    const { view, paused, pins } = b.patch
+    const { view, paused, pins, reminders } = b.patch
     const next = { ...preferences }
+    if (reminders !== undefined) {
+      valid(
+        Array.isArray(reminders) &&
+          reminders.length <= 64 &&
+          reminders.every((key) => typeof key === 'string' && /^[a-z0-9-]{1,31}\/\d{1,7}\/\d{13}$/.test(key)),
+      )
+      next.reminders = [...new Set(reminders)]
+    }
     if (view !== undefined) {
       valid(views.includes(view))
       next.view = view

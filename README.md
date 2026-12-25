@@ -33,7 +33,11 @@ Install Orbit on this Windows x64 PC from https://github.com/Vocal101/Orbit/rele
 | **10:45 PM** · Plan | Run a sweep. Orbit finds open TODOs, unfinished notes, Git changes and recent requests. Choose **Suggest tasks → Fill to 20** or hand-pick your list. |
 | **11:00 PM** · Start | Your recurring shift starts on the days you chose. Pinned tasks for **Autonomous** projects go first. |
 | **During the night** · Keep working | A task asks for a decision. Orbit leaves it for you and moves to other ready work. Continuous mode rescans eligible folders after each batch. |
-| **7:00 AM** · Review | Open **Run history** for completed work, questions, test notes and Git patches. Your original project stays separate from the agents’ working copies. |
+| **7:00 AM** · Review | Open **Overview → Morning briefing**. Inspect each patch, answer blocked tasks and apply the changes you approve. |
+
+**Leaving a session unfinished?** Open its details and choose **Send to Night Shift**. Check the project, edit the remaining steps and remove any private context before adding it to the queue.
+
+**Reviewing a shift?** Orbit flags tasks that changed the same files. **Review patch** shows additions, deletions and whether the patch applies cleanly. Applying a patch updates the original working folder only after confirmation. **Discard patch** is reversible. [Review and requeue guide](docs/GUIDE.md#morning-briefing-and-patch-review)
 
 ### A longer queue in a few clicks
 
@@ -101,6 +105,7 @@ Prefer a compact view? Switch to **List**, **Desk pets** or **Space fleet**. Orb
 
 - **Sessions and projects** group both providers by folder. Search with **Ctrl K**, inspect a sub-agent or resume a supported session in your terminal.
 - **Usage** shows daily token totals over 7, 14 or 30 days, with cache filters and CSV export. Provider-reported plan limits and reset times appear separately.
+- **Plan limits** estimates when you might hit a limit or how much could remain at reset once enough readings arrive. Select **Notify me at this reset** for a one-time reminder.
 - **Claude Code limits** can update from external interactive terminals. Choose **Usage → Connect limits → Enable status line**, then reopen Claude Code.
 
 ## Quick start
