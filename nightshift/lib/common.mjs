@@ -54,3 +54,20 @@ export function clean(text, n = 420) {
     .trim()
     .slice(0, n)
 }
+
+// Windows may briefly hold either file open during rapid dashboard updates.
+// Keep the old file intact until the replacement can be renamed into place.
+export function saveJson(file, data) {
+  const text = JSON.stringify(data),
+    tmp = file + '.tmp'
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.writeFileSync(tmp, text)
+      fs.renameSync(tmp, file)
+      return
+    } catch (e) {
+      if (attempt >= 4 || !['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * 2 ** attempt)
+    }
+  }
+}

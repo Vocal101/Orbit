@@ -235,7 +235,7 @@ export function sweep(cfg, progress = () => {}) {
     }
   }
   progress({ phase: 'Discovering projects', done: 0, total: 0 })
-  for (const root of cfg.roots) discover(root, norm(root) === norm(cfg.home) ? 2 : 4, true)
+  for (const root of cfg.roots) discover(root, cfg.refill ? 0 : norm(root) === norm(cfg.home) ? 2 : 4, true)
   for (const [idx, dir] of roots.entries()) {
     if (timedOut()) break
     const p = {
@@ -292,6 +292,7 @@ export function sweep(cfg, progress = () => {}) {
         if (p.commits.length < 5) p.commits.push({ ts: +ts * 1000, hash, subject: clean(subject, 150) })
       }
     }
+    const boundaries = new Set((cfg.boundaries || []).map(norm))
     const listing = [],
       queue = [dir]
     let cut = false
@@ -305,6 +306,7 @@ export function sweep(cfg, progress = () => {}) {
         if (f.isSymbolicLink() || cfg.exclude.some((x) => inside(file, x))) continue
         if (f.isDirectory()) {
           if (
+            !boundaries.has(norm(file)) &&
             !ignoreDir(f.name) &&
             !/^(?:wp-admin|wp-includes|test-results|wordpress|wp-uploads|uploads|third[_-]?party|bower_components|playwright-report)$/i.test(
               f.name,
@@ -380,7 +382,7 @@ export function sweep(cfg, progress = () => {}) {
     for (const { target, ts } of logs.sort((a, b) => b.ts - a.ts).slice(0, 320)) {
       if (timedOut()) break
       const chat = session(target, agent)
-      if (!chat?.cwd || !chat.messages.length) continue
+      if (!chat?.cwd || !chat.messages.length || excluded(chat.cwd)) continue
       let proj = byDepth.find((p) => inside(chat.cwd, p.path))
       const isHome = norm(chat.cwd) === norm(cfg.home)
       if (!proj && isHome) {

@@ -108,3 +108,64 @@ test('recovers interrupted runs without launching another worker', async (t) => 
   assert.equal(savedNight().runs[0].status, 'Interrupted')
   assert.equal(canQuit(), true)
 })
+
+test('permission changes persist and disabled projects stay out of scans, the dashboard and queue', async (t) => {
+  const { saved, legacy } = fixture(t)
+  saved.settings.tasks = []
+  fs.writeFileSync(legacy, JSON.stringify(saved))
+  const { night, savedNight } = await import('../lib/night.mjs?permissions')
+  async function scan() {
+    await night({ op: 'sweep' })
+    for (let i = 0; i < 100; i++) {
+      await wait(50)
+      const s = await night({ op: 'state' })
+      if (!s.progress) return s
+    }
+    throw Error('Sweep timeout')
+  }
+  let state = await scan()
+  const key = state.scan.projects[0].id
+  assert.equal(savedNight().queue.length, 1)
+  const change = (mode) =>
+    night({ op: 'settings', version: state.version, patch: { permission: { id: key, mode } } })
+  await assert.rejects(change('unknown'), /Invalid project/)
+  state = await change('manual')
+  assert.equal(savedNight().queue.length, 0)
+  state = await night({
+    op: 'settings',
+    version: state.version,
+    patch: { tasks: [{ id: 'user-1', project: key, text: 'Explicit task' }] },
+  })
+  assert.equal(savedNight().queue.length, 1)
+  state = await change('disabled')
+  state = await scan()
+  assert.equal(state.sweeps[0].files, 0)
+  assert.equal(savedNight().projects.length, 0)
+  assert.equal(savedNight().queue.length, 0)
+  assert.equal(state.scan.projects[0].id, key)
+  const restart = await import('../lib/night.mjs?restored-permissions')
+  const again = await restart.night({ op: 'state' })
+  assert.equal(again.settings.permissions[key], 'disabled')
+  assert.equal(restart.savedNight().queue.length, 0)
+  state = await change('approval')
+  assert.equal(savedNight().queue.length, 1)
+})
+
+test('workspace updates survive a transient Windows rename failure without removing the prior file', async (t) => {
+  const { saveJson } = await import('../nightshift/lib/common.mjs')
+  const { legacy } = fixture(t)
+  const before = fs.readFileSync(legacy, 'utf8')
+  const rename = fs.renameSync
+  let tried = false
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === legacy && !tried) {
+      tried = true
+      assert.equal(fs.readFileSync(to, 'utf8'), before)
+      throw Object.assign(Error('Busy'), { code: 'EPERM' })
+    }
+    return rename(from, to)
+  })
+  saveJson(legacy, { updated: true })
+  assert(tried)
+  assert.deepEqual(JSON.parse(fs.readFileSync(legacy)), { updated: true })
+})

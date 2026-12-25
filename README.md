@@ -48,11 +48,32 @@ The provider bars on Overview show each provider's share of the selected token t
 
 ## Night Shift
 
-Orbit 1.1 includes the project scanner, queue, reports and [Sleepy Token](https://github.com/erkamyaman/sleepytoken) runner. You can use every Night Shift control inside Orbit. No separate app or server is required. Windows x64, Git for Windows and at least one signed-in coding CLI are needed for project runs. Sweeps and queue editing work without an agent login.
+Orbit includes the project scanner, queue, reports and [Sleepy Token](https://github.com/erkamyaman/sleepytoken) runner. You can use every Night Shift control inside Orbit. No separate app or server is required. Windows x64, Git for Windows and at least one signed-in coding CLI are needed for project runs. Sweeps and queue editing work without an agent login.
 
 ### Upgrading from Nightshift
 
 Finish or stop any run in the old app, then exit it. On first launch Orbit copies the old `%LOCALAPPDATA%\Nightshift\workspace.json` into `%LOCALAPPDATA%\Orbit\nightshift`. This preserves priorities, preferences, notes, exclusions, tasks, scan results, sweep history and run records. Orbit stores future work under its own folder. Edits in the two apps are independent after import. Keep any original run folders for older reports and patches, which refer to their original paths. Orbit never starts an imported queue automatically.
+
+### Project permissions
+
+Choose the permission beneath a name in **Night Shift → Projects**, or open a project for the full descriptions. Priority controls ordering. Permission controls how Orbit can use the project.
+
+| Permission | Reviewed queue | Continuous refills |
+| --- | --- | --- |
+| Approval required (default) | May suggest work. Check the approval box for the listed tasks before starting. | Never |
+| Autonomous | May suggest work. Review the initial queue before starting. | Eligible only when continuous mode is on |
+| Manual only | Only tasks you explicitly add or pin | Never |
+| Disabled | Skip future sweeps and suspend any pins. The row stays available so you can restore access. | Never |
+
+### Continuous Night Shift
+
+1. Give at least one trusted project **Autonomous** permission. Turn on **Continuous Night Shift** in the run queue and select **Review run**. This switch applies to one shift. It defaults to off.
+2. Check the first batch and the list of autonomous projects. To start with just autonomous suggestions, switch off **Auto-fill from priorities** and clear any unwanted pins first. The initial queue can include approved and explicitly added work. Newly enabled projects cannot join an existing shift.
+3. Choose agents, start time, local wake-up time, reserve, minutes per agent turn and total task limit (12 by default, up to 50, including the first batch). Choose **Start run** or **Schedule run**.
+4. After each successful batch, Orbit checks the approved autonomous folders for new work. It combines fresh local findings with previously indexed session leads, skips dismissed or completed items and selects at most one new task per eligible project in the original priority order. **Auto-fill up to** controls batch size. Each batch uses fresh isolated copies of the source folders. Earlier patches are kept separately for you to review and reconcile.
+5. The shift ends at wake-up, the total task limit, a reported reserve on a selected account, an incomplete batch or exhaustion of eligible work. Reserves depend on reported usage. Missing or delayed readings can allow overages. Revoking access or changing the scan folders stops the run. Open **Run history** for the stop reason, reports and individual patches. Use **Stop run** to cancel a scheduled or active shift.
+
+Keep the PC awake with Orbit running. Closing the desktop window leaves the server running. A restart does not automatically resume a shift.
 
 ### Prepare a run
 
@@ -67,7 +88,7 @@ Finish or stop any run in the old app, then exit it. On first launch Orbit copie
 - Scans inspect local Git state, project files and recent local session excerpts. The default sweep budget is two minutes. Discovery skips hidden and generated folders, symlinks and dependency trees. Add a project folder directly if discovery misses it. The scanner samples up to 320 recent logs per provider and skips recognized subagents. Each project has limits of 900 folders, about 3,500 files, 500 KB per text file, 22 MB of reads and 200 findings. Orbit retains the most recent index, up to 40 sweep summaries and run folders. Exclusions affect future scans and copies.
 - Project copies are prepared when scheduling. Each project task gets a Git worktree based on a fresh snapshot of current files, including pending edits and eligible untracked files. Original Git history, ignored files, symlinks, nested repositories, common credential filenames, build outputs, dependencies, large binaries and files over 12 MB are omitted. Snapshots are limited to 300 MB and 15,000 files. Tests may need omitted dependencies.
 - Starting a run shares task context and relevant project contents with your selected providers. Paid overages may apply. The Codex reserve relies on reported limits and cannot guarantee a spending cap. Review findings and use only trusted projects. File filters may miss secrets. A working copy does not isolate all system access. Claude has file tools with hooks disabled and strict MCP selection. Codex uses workspace-write with shell networking off and ignores user config. Orbit does not automatically merge, push or deploy results.
-- The private per-run queue disables additional task discovery by the engine. The vendored [engine source](nightshift/engine) is based on upstream revision `0bc8125541c38a11022d0d497345a59db0d6bf87` under the [MIT license](nightshift/engine/LICENSE). Local changes support cooperative stops and failing a task if its Git worktree cannot be created. The upstream CLI has additional advanced options and different defaults.
+- Orbit sends each batch as a private queue. The engine does no additional discovery inside the batch. The vendored [engine source](nightshift/engine) is based on upstream revision `0bc8125541c38a11022d0d497345a59db0d6bf87` under the [MIT license](nightshift/engine/LICENSE). Local changes support cooperative stops and failing a task if its Git worktree cannot be created. The upstream CLI has additional advanced options and different defaults.
 
 ## Additional providers
 

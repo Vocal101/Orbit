@@ -209,8 +209,7 @@ export function argsFor(r, dry = false) {
   const { agents, minutes, limit, reserve, at } = r.options
   return [
     'run',
-    '--for',
-    minutes + 'm',
+    ...(r.options.until ? ['--until', r.options.until] : ['--for', minutes + 'm']),
     '--max-tasks',
     String(r.items.length),
     '--run-minutes',
@@ -221,7 +220,7 @@ export function argsFor(r, dry = false) {
     agents.join(','),
     '--out',
     join(r.folder, 'output'),
-    ...(at ? ['--at', at] : []),
+    ...(at && !(r.options.startAt <= Date.now()) ? ['--at', at] : []),
     ...(dry ? ['--dry-run'] : []),
   ]
 }
@@ -251,7 +250,7 @@ export async function launch(r, save, opts = {}) {
   const log = (msg) => {
     r.log = ((r.log || '') + msg).replace(/\x1b\[[0-9;]*m/g, '').slice(-18000)
   }
-  const stopping = () => fs.existsSync(join(dir, 'STOP'))
+  const stopping = () => opts.stop?.() || fs.existsSync(join(dir, 'STOP'))
   r.bases = {}
   try {
     if (!info(engine)) throw Error('Build the local engine before running.')
@@ -265,7 +264,14 @@ export async function launch(r, save, opts = {}) {
         save()
         const snapshot = await new Promise((resolve, reject) => {
           const w = new Worker(new URL('./snapshot.mjs', import.meta.url), {
-            workerData: [item, dest, r.exclude],
+            workerData: [
+              item,
+              dest,
+              [
+                ...(r.exclude || []),
+                ...(r.boundaries || []).filter((path) => inside(path, item.path) && !inside(item.path, path)),
+              ],
+            ],
           })
           w.once('message', resolve)
           w.once('error', reject)

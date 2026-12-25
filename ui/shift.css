@@ -1319,3 +1319,243 @@
     }
   }
 }
+
+/* Project permissions and the per-run overnight controls */
+.shift {
+  .mode-approval {
+    --mode: #ffca87;
+  }
+  .mode-autonomous {
+    --mode: #6fe2bb;
+  }
+  .mode-manual {
+    --mode: #90bbff;
+  }
+  .mode-disabled {
+    --mode: #a7a7b8;
+  }
+  .mode-name {
+    min-width: 0;
+    flex: 1;
+  }
+  .project-link {
+    display: block;
+    max-width: 100%;
+    text-align: left;
+  }
+  .project-link strong {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .project-mode {
+    margin-top: 4px;
+    position: relative;
+    display: inline-flex;
+    max-width: 100%;
+    color: var(--mode);
+    align-items: center;
+  }
+  .project-mode i,
+  .mode-choice i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--mode);
+    flex: none;
+  }
+  .project-mode i {
+    position: absolute;
+    left: 1px;
+    pointer-events: none;
+  }
+  .project-mode svg {
+    position: absolute;
+    right: 0;
+    width: 12px;
+    pointer-events: none;
+  }
+  .project-mode select {
+    field-sizing: content;
+    max-width: 100%;
+    width: auto;
+    border: none;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+    padding: 1px 14px 1px 12px;
+    font-size: 11.5px;
+    line-height: 1.4;
+    margin: 0;
+    appearance: none;
+    border-radius: 3px;
+    min-height: 0;
+  }
+  .project-mode select:hover {
+    background: #ffffff0d;
+  }
+  .project-mode select option {
+    color: #f4f4f7;
+    background: #1b1c28;
+  }
+  .mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mode-block {
+    margin: 18px 0;
+  }
+  .mode-choice {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    flex-direction: column;
+    text-align: left;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+  .mode-choice span {
+    display: flex;
+    align-items: center;
+    color: var(--mode);
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .mode-choice svg {
+    margin-left: auto;
+  }
+  .mode-choice[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--mode) 8%, transparent);
+    border-color: color-mix(in srgb, var(--mode) 65%, transparent);
+  }
+  .mode-choice small,
+  .continuous-card small,
+  .shift-end small {
+    font-weight: 400;
+    font-size: 12px;
+    color: #b4b5c9;
+    line-height: 1.45;
+    display: block;
+  }
+  .review-mode {
+    color: var(--mode);
+    margin-left: 5px;
+    font-size: 12px;
+  }
+  .continuous-card,
+  .review-strip {
+    margin: 2px 14px 9px;
+    background: #20212b;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid #343544;
+    font-size: 13px;
+  }
+  .continuous-card.selected,
+  .review-strip.selected {
+    background: #292440;
+    border-color: #514276;
+  }
+  .continuous-card .line,
+  .review-strip .line {
+    font-weight: 570;
+    gap: 6px;
+  }
+  .continuous-card svg,
+  .review-strip svg {
+    color: var(--purple);
+    flex: none;
+  }
+  .continuous-card small {
+    margin: 6px 0 0;
+  }
+  .continuous-card progress {
+    display: block;
+    width: 100%;
+    margin-top: 9px;
+    accent-color: var(--purple);
+  }
+  .queue-source {
+    color: var(--quiet);
+    font-size: 11px;
+    font-weight: 440;
+    margin-left: auto;
+  }
+  .review-strip,
+  .body .continuous-card {
+    margin: 0 0 16px;
+  }
+  .review-strip .line {
+    font-size: 15px;
+  }
+  .review-strip p {
+    margin: 6px 0 0;
+    color: #c7c7d9;
+  }
+  .allowed-projects {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    max-height: 115px;
+    overflow: auto;
+  }
+  .allowed-projects span {
+    color: #84dbbf;
+    background: #17413a;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-weight: 550;
+    font-size: 12px;
+  }
+  .body .approval-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: 9px;
+    color: #ffe1b5;
+    background: #352b26;
+    padding: 12px;
+    cursor: pointer;
+    line-height: 1.5;
+  }
+  .approval-check input {
+    margin: 0;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    accent-color: #ae91ff;
+  }
+  .shift-end {
+    flex: 2;
+    align-self: center;
+    padding-top: 14px;
+  }
+  .shift-end b {
+    font-size: 13px;
+    font-weight: 550;
+    display: block;
+    margin-bottom: 6px;
+  }
+  @container (max-width:600px) {
+    .mode-grid {
+      grid-template-columns: 1fr;
+    }
+    .project-mode select {
+      font-size: 10px;
+    }
+    .formrow {
+      flex-wrap: wrap;
+    }
+    .formrow label {
+      min-width: 100px;
+    }
+    .shift-end {
+      min-width: 150px;
+    }
+  }
+}

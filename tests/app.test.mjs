@@ -84,8 +84,10 @@ test('isolated app supports provider snapshots, limits, local-only requests and 
     const response = await changePreferences({ view })
     assert.equal((await response.json()).view, view)
   }
-  await changePreferences({ pins: ['project', 'project'], paused: true })
-  await changePreferences({ view: 'office' })
+  for (const patch of [{ pins: ['project', 'project'], paused: true }, { view: 'office' }]) {
+    const response = await changePreferences(patch)
+    assert.equal(response.status, 200, await response.text())
+  }
   for (const patch of [{ view: 'unknown' }, { paused: 1 }, { pins: [{}] }])
     assert.equal((await changePreferences(patch)).status, 400)
   const expected = { view: 'office', paused: true, pins: ['project'], hasPins: true }

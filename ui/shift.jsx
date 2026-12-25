@@ -51,7 +51,15 @@ import {
   Activity,
   Grip,
 } from 'lucide-react'
-import { orderProjects, queue, candidate } from '../nightshift/lib/plan.mjs'
+import {
+  orderProjects,
+  queue,
+  candidate,
+  permissions,
+  shiftWindow,
+  initialPlan,
+  maxShiftTasks,
+} from '../nightshift/lib/plan.mjs'
 import './shift.css'
 
 const Context = createContext()
@@ -206,6 +214,7 @@ export function Night() {
   const orbit = useOrbit()
   const [failure, fail] = use('')
   const [data, set] = use(),
+    [continuous, setContinuous] = use(false),
     [tab, setTab] = use('Projects'),
     [modal, openDialog] = use(null),
     [msg, notify] = use(''),
@@ -286,7 +295,7 @@ export function Night() {
     )
   const s = data.settings,
     projects = orderProjects(data),
-    plan = queue(data, projects),
+    plan = continuous ? initialPlan(data, true) : queue(data, projects),
     findings = projects.flatMap((p) => p.findings),
     count = findings.filter((f) => !f.dismissed).length
   const active = data.runs.find((r) => !r.finished)
@@ -300,6 +309,8 @@ export function Night() {
     tab,
     go,
     modal,
+    continuous,
+    setContinuous,
     show,
     close,
     projects,
@@ -453,6 +464,58 @@ function SearchBox({ value, change, placeholder, autoFocus }) {
     </div>
   )
 }
+const guidance = {
+  autonomous: 'May take additional tasks during a continuous run.',
+  approval: 'Suggest work and wait for your approval in Review run.',
+  manual: 'Only work on tasks you explicitly add to the queue.',
+  disabled: 'Skip future sweeps and suspend all queued work for this project.',
+}
+function Permission({ p, compact = false }) {
+  const { save, active } = useApp()
+  const change = (mode) => save({ permission: { id: p.id, mode } })
+  if (compact)
+    return (
+      <span className={'project-mode mode-' + p.mode} onClick={(e) => e.stopPropagation()}>
+        <i />
+        <select
+          aria-label={'Permission for ' + p.name}
+          title={guidance[p.mode]}
+          value={p.mode}
+          onChange={(e) => change(e.target.value)}
+        >
+          {Object.entries(permissions).map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown />
+      </span>
+    )
+  return (
+    <section className="mode-block">
+      <h3>Night Shift permissions</h3>
+      <div className="mode-grid" role="group" aria-label="Night Shift permissions">
+        {Object.entries(permissions).map(([id, label]) => (
+          <button
+            key={id}
+            className={'mode-choice mode-' + id}
+            aria-pressed={p.mode === id}
+            onClick={() => change(id)}
+          >
+            <span>
+              <i />
+              {label}
+              {id === p.mode && <Check size={14} />}
+            </span>
+            <small>{guidance[id]}</small>
+          </button>
+        ))}
+      </div>
+      {active && <p>Restricting a project used by this shift stops the run.</p>}
+    </section>
+  )
+}
 function Projects() {
   const { projects, show, s, save, toast, data } = useApp(),
     [search, setSearch] = use(''),
@@ -565,16 +628,16 @@ function Projects() {
               <GripVertical />
               {idx + 1}
             </button>
-            <button className="pname">
+            <div className="pname line" title={p.lang}>
               <ProjectIcon p={p} />
-              <span className="crop">
-                <strong>{p.name}</strong>
-                <small>
-                  {p.lang}
-                  {p.stale ? ' · Previous sweep' : ''}
-                </small>
-              </span>
-            </button>
+              <div className="mode-name">
+                <button title={p.name} className="project-link">
+                  <strong>{p.name}</strong>
+                </button>
+                <Permission p={p} compact />
+                {p.stale && p.mode !== 'disabled' && <small>Previous sweep</small>}
+              </div>
+            </div>
             <span>
               <span className={'count ' + (!n ? 'zero' : '')}>{n || '–'}</span>
             </span>
@@ -635,14 +698,15 @@ function Projects() {
   )
 }
 function Queue() {
-  const { s, save, plan, projects, show, active } = useApp()
+  const { s, save, plan, projects, show, active, continuous, setContinuous } = useApp()
+  const autonomous = projects.filter((p) => p.mode === 'autonomous' && !p.stale)
   function toggle() {
-    save(s.autoQueue ? { autoQueue: false } : { autoQueue: true, skip: [] })
+    save({ autoQueue: !s.autoQueue })
   }
   return (
     <section className="panel nsQueue">
       <div className="line panelHead">
-        <h2>Run queue</h2>
+        <h2>{active ? 'Next queue' : 'Run queue'}</h2>
         <span className="badge">{plan.length}</span>
         <Icon title="Add task" cls="end plus" onClick={() => show({ type: 'task' })}>
           <Plus />
@@ -653,6 +717,43 @@ function Queue() {
         Auto-fill from priorities
         <Toggle on={s.autoQueue} onClick={toggle} label="Auto-fill from priorities" />
       </div>
+      {!active ? (
+        <div className={'continuous-card' + (continuous ? ' selected' : '')}>
+          <div className="line">
+            <Moon size={15} />
+            Continuous Night Shift
+            <Toggle
+              on={continuous}
+              onClick={() => setContinuous(!continuous)}
+              label="Continuous Night Shift"
+            />
+          </div>
+          <small>
+            {continuous
+              ? autonomous.length
+                ? 'Refill from ' +
+                  autonomous.length +
+                  ' autonomous project' +
+                  (autonomous.length === 1 ? '' : 's') +
+                  '. Set limits in Review run.'
+                : 'Set a project to Autonomous to allow refills.'
+              : 'Finish this queue and stop.'}
+          </small>
+        </div>
+      ) : (
+        <div className="continuous-card">
+          <div className="line">
+            <Moon size={15} />
+            {active.options.continuous ? 'Continuous Night Shift' : 'Single run'} · {active.status}
+          </div>
+          {active.options.continuous && (
+            <small>
+              Batch {active.batch || 1} · {active.done || 0} completed · Wake at {active.options.until}
+            </small>
+          )}
+          <small>Queue changes apply to the next run.</small>
+        </div>
+      )}
       <div className="tasks">
         {plan.map((t, i) => {
           const p = projects.find((p) => p.id === t.project)
@@ -663,6 +764,7 @@ function Queue() {
                   <ProjectIcon p={p} small />
                   {p?.name || 'New project'}
                 </span>
+                <small className="queue-source">{t.auto ? 'Suggested' : 'Pinned'}</small>
                 <Pencil />
               </div>
               <span className="brief">{t.text}</span>
@@ -950,6 +1052,7 @@ function Project() {
           <ExternalLink />
         </Icon>
       </div>
+      <Permission p={p} />
       {edit ? (
         <>
           <div className="formrow">
@@ -1014,7 +1117,11 @@ function Project() {
               <ArrowUpToLine />
               Make #1
             </button>
-            <button className="nsBtn primary end" onClick={() => show({ type: 'task', project: id })}>
+            <button
+              disabled={p.mode === 'disabled'}
+              className="nsBtn primary end"
+              onClick={() => show({ type: 'task', project: id })}
+            >
               <Plus />
               Add task
             </button>
@@ -1087,11 +1194,12 @@ function Project() {
 }
 
 function Task() {
-  const { s, projects, plan, modal, save, close, toast } = useApp()
+  const { s, projects: all, plan, modal, save, close, toast } = useApp()
+  const projects = all.filter((p) => p.mode !== 'disabled')
   const t = modal.item,
     idx = modal.index ?? -1,
     exists = idx >= 0
-  const [project, pick] = use(t?.project ?? modal.project ?? projects[0]?.id ?? ''),
+  const [project, pick] = use(t?.project ?? modal.project ?? projects.find((p) => !p.stale)?.id ?? ''),
     [text, change] = use(t?.text || ''),
     [pos, position] = use(exists ? idx : 0)
   async function submit(remove = false) {
@@ -1446,9 +1554,13 @@ function SweepReport() {
   )
 }
 function Review() {
-  const { data, plan, projects, act, show, toast, active } = useApp()
+  const { data, plan, projects, act, show, active, continuous, setContinuous } = useApp()
   const [selection, choose] = use(null),
     [version] = use(data.version),
+    [approved, approve] = use(false),
+    [until, setUntil] = use('07:00'),
+    [reviewTime] = use(Date.now),
+    [taskLimit, setTaskLimit] = use(Math.max(12, plan.length)),
     [minutes, duration] = use(120),
     [limit, cap] = use(45),
     [reserve, keep] = use(15),
@@ -1456,33 +1568,107 @@ function Review() {
     [busy, pending] = use(false)
   const ready = data.agents.filter((a) => a.ready).map((a) => a.name)
   const chosen = selection ? selection.filter((a) => ready.includes(a)) : ready
+  const allowed = projects.filter((p) => p.mode === 'autonomous' && !p.stale)
+  const needsApproval = plan.filter((t) => projects.find((p) => p.id === t.project)?.mode === 'approval')
+  const limits = useOrbit().data.limits
+  const missing = chosen.filter((name) => !limits?.[name]?.some((w) => w.reset > Date.now()))
+  const low = chosen.filter((name) =>
+    limits?.[name]?.some((w) => w.reset > Date.now() && 100 - w.used <= reserve),
+  )
+  let timing,
+    problem = ''
+  if (continuous) {
+    try {
+      timing = shiftWindow(at, until, reviewTime)
+    } catch (e) {
+      problem = e.message
+    }
+    if (!at && low.length)
+      problem =
+        low.map(agentName).join(' and ') +
+        ' already at the reserve. Choose another agent, adjust the reserve or schedule a later start.'
+    if (!allowed.length)
+      problem = 'Set at least one project to Autonomous for refills, or switch off Continuous Night Shift.'
+    if (!Number.isInteger(taskLimit) || taskLimit < plan.length || taskLimit > maxShiftTasks)
+      problem = 'Set a total task limit between ' + plan.length + ' and ' + maxShiftTasks + '.'
+  }
+  if (
+    !Number.isInteger(reserve) ||
+    reserve < 0 ||
+    reserve > 99 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 720 ||
+    (!continuous && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440))
+  )
+    problem = 'Check the time and reserve limits.'
   const changed = version !== data.version
   async function start() {
-    if (busy || changed) return
+    if (busy || changed || problem || (needsApproval.length && !approved)) return
     pending(true)
     const d = await act('start', {
       version,
       preview: plan,
-      options: { agents: chosen, minutes, limit, reserve, at },
+      options: {
+        agents: chosen,
+        minutes,
+        limit,
+        reserve,
+        at,
+        approved,
+        continuous,
+        ...(continuous
+          ? {
+              until,
+              taskLimit,
+              allowed: allowed.map((p) => p.id),
+              wakeAt: timing.wakeAt,
+              startAt: timing.startAt,
+            }
+          : {}),
+      },
     })
     pending(false)
     if (d?.started) {
+      setContinuous(false)
       await act('state')
       show({ type: 'run', id: d.started })
     }
   }
   return (
     <Modal title="Review run" wide>
-      <p>
-        {plan.length} task{plan.length === 1 ? '' : 's'} in priority order. Agents can work in parallel and
-        hand off at a usage limit.
-      </p>
+      <div className={'review-strip' + (continuous ? ' selected' : '')}>
+        <div className="line">
+          <Moon size={16} />
+          Continuous Night Shift
+          <Toggle label="Continuous Night Shift" on={continuous} onClick={() => setContinuous(!continuous)} />
+        </div>
+        {continuous ? (
+          <>
+            <p>
+              After this queue finishes, Orbit checks for new work only in the autonomous projects below. Each
+              batch gets fresh, separate copies of the original files.
+            </p>
+            <div className="allowed-projects">
+              {allowed.map((p) => (
+                <span key={p.id}>{p.name}</span>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p>Run the listed tasks once. Stop when the queue is finished.</p>
+        )}
+      </div>
+      <h3>
+        {continuous ? 'First batch' : 'Run queue'} · {plan.length} {plan.length === 1 ? 'task' : 'tasks'}
+      </h3>
       <ol className="preview">
         {plan.map((t, i) => {
           const p = projects.find((x) => x.id === t.project)
           return (
             <li key={i}>
-              <strong>{p?.name || 'New project'}</strong>
+              <strong>{p?.name || 'New project'}</strong>{' '}
+              {p && <small className={'review-mode mode-' + p.mode}>{permissions[p.mode]}</small>}
               <p>{t.text}</p>
               {(t.evidence || p?.context) && (
                 <details>
@@ -1495,6 +1681,13 @@ function Review() {
           )
         })}
       </ol>
+      {!!needsApproval.length && (
+        <label className="approval-check">
+          <input type="checkbox" checked={approved} onChange={(e) => approve(e.target.checked)} />I approve
+          the {needsApproval.length} listed {needsApproval.length === 1 ? 'task' : 'tasks'} marked “Approval
+          required”.
+        </label>
+      )}
       <h3>Use agents</h3>
       <div className="line wrap">
         {data.agents.map((a) => (
@@ -1530,16 +1723,23 @@ function Review() {
             <input type="time" value={at} onChange={(e) => time(e.target.value)} />
           </label>
         )}
-        <label>
-          Duration (min)
-          <input
-            type="number"
-            min="1"
-            max="1440"
-            value={minutes || ''}
-            onChange={(e) => duration(+e.target.value)}
-          />
-        </label>
+        {continuous ? (
+          <label>
+            Wake-up time
+            <input type="time" value={until} onChange={(e) => setUntil(e.target.value)} />
+          </label>
+        ) : (
+          <label>
+            Duration (min)
+            <input
+              type="number"
+              min="1"
+              max="1440"
+              value={minutes || ''}
+              onChange={(e) => duration(+e.target.value)}
+            />
+          </label>
+        )}
       </div>
       <div className="formrow">
         <label>
@@ -1547,16 +1747,52 @@ function Review() {
           <input type="number" min="1" max="720" value={limit || ''} onChange={(e) => cap(+e.target.value)} />
         </label>
         <label>
-          Codex reserve (%)
+          {continuous ? 'Usage reserve (%)' : 'Codex reserve (%)'}
           <input type="number" min="0" max="99" value={reserve} onChange={(e) => keep(+e.target.value)} />
         </label>
       </div>
+      {continuous && (
+        <>
+          <div className="formrow">
+            <label>
+              Total task limit
+              <input
+                type="number"
+                value={taskLimit || ''}
+                min={Math.max(1, plan.length)}
+                max={maxShiftTasks}
+                onChange={(e) => setTaskLimit(+e.target.value)}
+              />
+            </label>
+            <div className="shift-end">
+              {timing && (
+                <>
+                  <b>
+                    {date(timing.startAt)} → {date(timing.wakeAt)}
+                  </b>
+                  <small>Local time · includes the first batch</small>
+                </>
+              )}
+            </div>
+          </div>
+          <p>
+            Stop at wake-up, at the task limit, when a selected account reports hitting its reserve, or when
+            no work remains. Incomplete batches stop for review.
+          </p>
+          {!!missing.length && (
+            <p className="warning">
+              No current usage reading for {missing.map(agentName).join(' or ')}. Orbit can only enforce the
+              reserve when usage is reported.
+            </p>
+          )}
+        </>
+      )}
       <div className="hint">
         <strong>Review before starting</strong>
         <p>
-          Project copies are prepared now. Agents process the tasks and files through your signed-in accounts.
-          Use trusted projects only. File filters and reported usage reserves can miss sensitive data or
-          overages. Claude has file tools only. Codex can run sandboxed commands.
+          Orbit prepares the first project copies now. Agents process the tasks and files through your
+          signed-in accounts. Use trusted projects only. File filters and reported usage reserves can miss
+          sensitive data or overages. Claude has file tools only. Codex can run sandboxed commands.
         </p>
         <p>
           Results stay in a separate working folder for review. Keep this PC awake and plugged in. You can
@@ -1568,12 +1804,22 @@ function Review() {
           The queue changed. Close this review and reopen it to confirm the updated tasks.
         </p>
       )}
+      {problem && <p className="warning">{problem}</p>}
       {!data.engine && <p className="warning">Local engine is missing.</p>}
       <footer className="line">
         <button
           className="nsBtn primary end"
           onClick={start}
-          disabled={changed || !plan.length || busy || !chosen.length || !data.engine || !!active}
+          disabled={
+            changed ||
+            !plan.length ||
+            busy ||
+            !chosen.length ||
+            !data.engine ||
+            !!active ||
+            !!problem ||
+            (!!needsApproval.length && !approved)
+          }
         >
           <Play />
           {at ? 'Schedule run' : 'Start run'}
@@ -1609,7 +1855,10 @@ function HistoryPage() {
             <span className="crop">
               <strong>{r.first}</strong>
               <small>
-                {date(r.started)} · {r.count} tasks · {r.options.agents.map(agentName).join(', ')}
+                {date(r.started)} ·{' '}
+                {r.options.continuous ? 'Continuous · ' + (r.done || 0) + ' completed · ' : ''}
+                {r.count} tasks · {r.options.agents.map(agentName).join(', ')}
+                {r.reason ? ' · ' + r.reason : ''}
               </small>
             </span>
             <span className="end">{r.status}</span>
@@ -1654,12 +1903,16 @@ function Run() {
         .then((x) => !done && set(x))
         .catch(() => {})
     get()
+    if (current?.finished)
+      return () => {
+        done = true
+      }
     const t = setInterval(get, 2200)
     return () => {
       done = true
       clearInterval(t)
     }
-  }, [id])
+  }, [id, current?.finished])
   async function download(index) {
     try {
       const blob = await api('patch', { id, index })
@@ -1697,11 +1950,29 @@ function Run() {
             {r.options.agents.map(agentName).join(' + ')} · {r.options.minutes} min
             {r.options.at ? ' · Scheduled for ' + r.options.at : ''}
           </p>
+          {r.options.continuous && (
+            <div className="continuous-card selected">
+              <div className="line">
+                <Moon size={16} /> Continuous Night Shift
+              </div>
+              <small>
+                {r.done || 0} completed · {r.items.length} of {r.options.taskLimit} tasks queued · Wake{' '}
+                {date(r.options.wakeAt)} · Reserve {r.options.reserve}%
+              </small>
+              <progress aria-label="Continuous task progress" value={r.done || 0} max={r.options.taskLimit} />
+            </div>
+          )}
+          {r.reason && (
+            <p className="hint" role="status">
+              {r.reason}
+            </p>
+          )}
           {r.items.map((item, i) => {
             const t = r.tasks[i]
             return (
               <details key={item.id}>
                 <summary>
+                  {t?.batch ? 'Batch ' + t.batch + ' · ' : ''}
                   {item.name} · {t?.status || r.status}
                 </summary>
                 <p>{item.text}</p>
@@ -1710,7 +1981,7 @@ function Run() {
                     {[t.done, t.note, t.questions, t.spec, t.notes].filter(Boolean).map((s, k) => (
                       <pre key={k}>{s}</pre>
                     ))}
-                    {item.project && current?.finished && (
+                    {item.project && current?.finished && t.dir && (
                       <button className="nsBtn" onClick={() => download(i)}>
                         <Download />
                         Export Git patch
