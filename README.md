@@ -1,8 +1,18 @@
 # Orbit
 
-Download **Orbit.exe** from [the latest release](https://github.com/Vocal101/Orbit/releases/latest) and double-click it on Windows x64. The executable includes the dashboard, Node.js and the Night Shift engine. Keep it anywhere on the PC. It unpacks once per build under `%LOCALAPPDATA%\Orbit\apps` and opens a local app window in Edge or Chrome. The [local dashboard](http://127.0.0.1:47736/) also works in your browser.
+Download **Orbit.exe** from [the latest release](https://github.com/Vocal101/Orbit/releases/latest) and double-click it on Windows x64. The executable includes the dashboard, Node.js and the Night Shift engine. Keep it anywhere on the PC. It unpacks once per build under `%LOCALAPPDATA%\Orbit\apps` and opens a Windows desktop window owned by Orbit.exe. The desktop app uses the [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) for its interface. The [local dashboard](http://127.0.0.1:47736/) also works in your browser.
 
 Opening Orbit again reuses its server. Closing a window leaves the indexer running. Use **Settings → Quit Orbit** to stop it before opening a newer build. Stop or finish any Night Shift run before quitting. Separate terminal sessions stay open. No startup task is installed.
+
+## Windows taskbar
+
+Keep the executable in a stable location. Right-click the running Orbit icon and choose **Pin to taskbar**. An old Edge pin still belongs to the browser. Reopening Orbit brings its existing desktop window to the front. The desktop UI and the optional browser dashboard share the same local server. When upgrading from a browser-only build, visit the local dashboard once in your original browser profile to import any project pins.
+
+## Sub-agent views
+
+Open **Settings → Sub-agent view** for working previews or use the switcher on **Sub-agents**. **List** is the default. **Desk pets** uses an original orange fox for Claude Code, a blue robot for Codex and colorful bots for other providers. **Tiny office** puts each agent at a desk. **Space fleet** gives each agent a small spacecraft. The chosen art also appears in the Overview list.
+
+Typing and thrust indicate running work. A question mark signals waiting, a check marks completion and an exclamation mark flags failures. Each tile shows the actual status, task, provider, project and available progress. Select a tile to inspect its activity. Settings previews are examples, and only real sessions appear on the dashboard. **Pause motion** freezes the artwork, and reduced motion on the device disables it automatically.
 
 ## Connect Claude Code outside Orbit
 
@@ -84,8 +94,8 @@ Use short unique session IDs. Valid states are Running, Waiting, Idle, Completed
 
 ## Local data and development
 
-Orbit listens on loopback only. Other programs running under your account can access local files and the service. The SQLite index at `%LOCALAPPDATA%\Orbit` contains condensed activity, local paths and token metadata. Treat it as private. Redaction of excerpts is best effort. The app reads Codex and Claude session files and opens Codex databases read-only. It does not read your API keys. Project pins live in the browser. Use Settings to open the data folder. To rebuild the index, quit Orbit and remove only the index.sqlite files in that folder.
+Orbit listens on loopback only. Other programs running under your account can access local files and the service. The SQLite index at `%LOCALAPPDATA%\Orbit` contains condensed activity, local paths and token metadata. Treat it as private. Redaction of excerpts is best effort. The app reads Codex and Claude session files and opens Codex databases read-only. It does not read your API keys. Project pins, the view and motion preference live in the local preferences.json file. Use Settings to open the data folder. To rebuild the index, quit Orbit and remove only the index.sqlite files in that folder.
 
-For development on Windows x64, install Node.js 24, Git, Rust 1.97 or later and the MSVC build tools. Run `npm ci`, `.\build-engine.ps1`, `npm run build`, `npm test` and `npm start`. Package the app with `.\build-launcher.ps1` in PowerShell. Add `-DesktopShortcut` to create a shortcut. Packaging builds the engine from the locked Rust dependencies and uses the Windows .NET Framework compiler and a signed x64 Node.js binary with a matching license under `licenses/`. This release uses Node.js 24.22.3. Run `npm test` again after packaging for standalone launch, scan and status-line checks. The tests use a local stand-in agent for end-to-end run and Git patch checks.
+For development on Windows x64, install Node.js 24, Git, Rust 1.97 or later and the MSVC build tools. Run `npm ci`, `.\build-engine.ps1`, `npm run build`, `npm test` and `npm start`. Package the app with `.\build-launcher.ps1` in PowerShell. Add `-DesktopShortcut` to create a shortcut. Packaging downloads the pinned WebView2 SDK from NuGet, verifies its checksum, includes its notices, builds the engine from the locked Rust dependencies and uses the Windows .NET Framework compiler and a signed x64 Node.js binary with a matching license under `licenses/`. This release uses Node.js 24.22.3. Run `npm test` again after packaging for standalone launch, scan and status-line checks. The tests use a local stand-in agent for end-to-end run and Git patch checks.
 
 Path and port overrides include `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `ORBIT_HOME`, `ORBIT_PORT`, `NIGHTSHIFT_HOME` and `NIGHTSHIFT_ROOT`. A custom Orbit or Night Shift data folder disables default workspace import. Set `ORBIT_NIGHTSHIFT_IMPORT` to an explicit workspace JSON path for a one-time import into an empty profile. Third-party notices are in `licenses/`.

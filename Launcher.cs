@@ -3,12 +3,14 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Net;
+using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Orbit")]
 [assembly: AssemblyDescription("Local AI workspace")]
 [assembly: AssemblyProduct("Orbit")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 static class Launcher {
     // Unpack once per build, independent of the location of Orbit.exe.
@@ -43,16 +45,50 @@ static class Launcher {
         return root;
     }
 
+    static bool Healthy(string origin) {
+        try {
+            var request = (HttpWebRequest)WebRequest.Create(origin + "/health");
+            request.Proxy = null;
+            request.AllowAutoRedirect = false;
+            request.Timeout = request.ReadWriteTimeout = 650;
+            using (var response = request.GetResponse())
+            using (var reader = new StreamReader(response.GetResponseStream()))
+                return reader.ReadToEnd() == "{\"app\":\"Orbit\"}";
+        } catch (WebException) { return false; }
+    }
+
+    static void EnsureServer(string dir, string origin) {
+        if (Healthy(origin)) return;
+        var info = new ProcessStartInfo(Path.Combine(dir, "node.exe"), "server.mjs") {
+            WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true
+        };
+        using (var server = Process.Start(info)) {
+            for (int i = 0; i < 100; i++) {
+                if (Healthy(origin)) return;
+                if (server.HasExited) break;
+                Thread.Sleep(100);
+            }
+        }
+        throw new InvalidOperationException("Orbit couldn't reach its local service at " + origin);
+    }
+
     [STAThread] static int Main(string[] args) {
         bool quiet = Array.IndexOf(args, "--server-only") >= 0;
         try {
             string dir = PrepareRuntime();
-            var info = new ProcessStartInfo(Path.Combine(dir, "node.exe"), quiet ? "server.mjs" : "server.mjs --open") {
-                WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true
-            };
-            using (var app = Process.Start(info)) {
-                if (app.WaitForExit(3000) && app.ExitCode != 0)
-                    throw new InvalidOperationException("The local service couldn't start. Check port 47736.");
+            int port = int.Parse(Environment.GetEnvironmentVariable("ORBIT_PORT") ?? "47736");
+            string origin = "http://127.0.0.1:" + port;
+            EnsureServer(dir, origin);
+            if (quiet) return 0;
+            bool first;
+            using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Orbit.Desktop." + port, out first)) {
+                if (!first) { signal.Set(); return 0; }
+                AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs eventArgs) {
+                    string name = new AssemblyName(eventArgs.Name).Name;
+                    if (name != "Microsoft.Web.WebView2.Core" && name != "Microsoft.Web.WebView2.WinForms") return null;
+                    return Assembly.LoadFrom(Path.Combine(dir, name + ".dll"));
+                };
+                Desktop.Run(origin, dir, Directory.GetParent(dir).Parent.FullName, signal);
             }
             return 0;
         } catch (Exception e) {

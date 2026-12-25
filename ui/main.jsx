@@ -70,6 +70,8 @@ import {
   TaskState,
 } from './shared'
 import { Night, NightCard } from './night'
+import { Scene } from './scenes'
+import { Crew, ScenePicker, SceneSettings } from './crew'
 import { stats, Chart, Providers, Usage, Limits, Hook } from './usage'
 import './style.css'
 
@@ -253,7 +255,7 @@ function ProjectRow({ p }) {
   )
 }
 function Overview() {
-  const { sessions, agents, projects, inspect, providers } = useApp()
+  const { prefs, sessions, agents, projects, inspect, providers } = useApp()
   return (
     <div className="overview">
       <Chart />
@@ -276,9 +278,15 @@ function Overview() {
         <PanelHead title="Sub-agents" to="Sub-agents" />
         {agents.slice(0, 4).map((s) => (
           <button key={s.id} className="item" onClick={() => inspect(s)}>
-            <span className="foldericon">
-              <Bot size={18} />
-            </span>
+            {prefs.view === 'list' ? (
+              <span className="foldericon">
+                <Bot size={18} />
+              </span>
+            ) : (
+              <span className="scene-mini">
+                <Scene mode={prefs.view} id={s.id} status={s.status} provider={s.provider} />
+              </span>
+            )}
             <span className="desc">
               <strong>{s.nickname || s.title}</strong>
               <small>{s.nickname ? s.title : s.project}</small>
@@ -291,13 +299,13 @@ function Overview() {
     </div>
   )
 }
-function Filter({ name, list, onChoose }) {
+function Filter({ name, list }) {
   const [q, query] = useState(''),
     [provider, select] = useState(''),
     [status, filter] = useState(''),
     [proj, scope] = useState(''),
     [limit, more] = useState(40)
-  const { providers, projects } = useApp()
+  const { providers, projects, prefs } = useApp()
   const isP = name === 'Projects',
     agent = name === 'Sub-agents'
   const filtered = list.filter((s) =>
@@ -370,20 +378,25 @@ function Filter({ name, list, onChoose }) {
           ))}
         </div>
       )}
-      <section className="card">
-        <PanelHead title={filtered.length + ' ' + name.toLowerCase()} />
-        {filtered
-          .slice(0, limit)
-          .map((s) =>
-            isP ? <ProjectRow p={s} key={s.id} /> : <SessionRow s={s} key={s.id} agent={agent} />,
+      {agent && <ScenePicker />}
+      {agent && prefs.view !== 'list' ? (
+        <Crew key={JSON.stringify([q, provider, status, proj])} agents={filtered} />
+      ) : (
+        <section className="card">
+          <PanelHead title={filtered.length + ' ' + name.toLowerCase()} />
+          {filtered
+            .slice(0, limit)
+            .map((s) =>
+              isP ? <ProjectRow p={s} key={s.id} /> : <SessionRow s={s} key={s.id} agent={agent} />,
+            )}
+          {!filtered.length && <Empty title="No matches">Change a filter or search term.</Empty>}
+          {limit < filtered.length && (
+            <button className="btn load" onClick={() => more(limit + 50)}>
+              Load more
+            </button>
           )}
-        {!filtered.length && <Empty title="No matches">Change a filter or search term.</Empty>}
-        {limit < filtered.length && (
-          <button className="btn load" onClick={() => more(limit + 50)}>
-            Load more
-          </button>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   )
 }
@@ -744,6 +757,7 @@ function Settings() {
   const { data, modal, run } = useApp()
   return (
     <div className="stack">
+      <SceneSettings />
       <section className="card inset">
         <h2>Local connections</h2>
         {data.providers.map((p) => (
@@ -802,6 +816,7 @@ function Settings() {
           onClick={() =>
             run(async () => {
               await api('shutdown')
+              window.chrome?.webview?.postMessage('quit')
               root.render(
                 <div className="loading">
                   Orbit has stopped. Close this window and reopen Orbit from your desktop to reconnect.
@@ -858,13 +873,22 @@ function App() {
     [dialog, modal] = useState(null),
     [span, setSpan] = useState(7),
     [metric, setMetric] = useState(0),
-    [pins, setPins] = useState(() => JSON.parse(localStorage.getItem('pins') || '[]')),
+    [prefs, setPrefs] = useState({ view: 'list', paused: false, pins: [] }),
     [menu, toggleMenu] = useState(false),
     [collapsed, collapse] = useState(false),
     [nightPath, setPath] = useState('')
   const revision = useRef(0),
+    migrated = useRef(false),
+    preferenceWrite = useRef(Promise.resolve()),
     timer = useRef(),
     pending = useRef(0)
+  const pins = prefs.pins
+  function configure(patch) {
+    setPrefs((prev) => ({ ...prev, ...patch }))
+    preferenceWrite.current = preferenceWrite.current
+      .then(() => api('preferences', { patch }))
+      .catch((e) => toast('Could not save preferences. ' + e.message))
+  }
   async function refresh() {
     const n = ++pending.current
     try {
@@ -872,6 +896,15 @@ function App() {
       if (n !== pending.current) return
       error(v.problem || '')
       if (!v.loading) {
+        if (!migrated.current) {
+          migrated.current = true
+          setPrefs(v.preferences)
+          let oldPins
+          try {
+            oldPins = JSON.parse(localStorage.getItem('pins') || '[]')
+          } catch {}
+          if (!v.preferences.hasPins && Array.isArray(oldPins) && oldPins.length) configure({ pins: oldPins })
+        }
         revision.current = v.revision
         set((d) => ({ ...d, ...v }))
       }
@@ -940,6 +973,8 @@ function App() {
   const state = {
     data,
     ...model,
+    prefs,
+    configure,
     go,
     page,
     span,
@@ -965,8 +1000,7 @@ function App() {
     },
     pin: (p) => {
       const next = p.pinned ? pins.filter((id) => id !== p.id) : [...pins, p.id]
-      setPins(next)
-      localStorage.setItem('pins', JSON.stringify(next))
+      configure({ pins: next })
     },
   }
   const Modal = dialogs[dialog?.type],
@@ -976,7 +1010,7 @@ function App() {
   )
   return (
     <C.Provider value={state}>
-      <div className={collapsed ? 'shell slim' : 'shell'}>
+      <div className={collapsed ? 'shell slim' : 'shell'} data-scenes-paused={prefs.paused}>
         <Sidebar />
         <main>
           <div className="mainin">

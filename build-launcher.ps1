@@ -9,6 +9,7 @@ if ((& $node -p 'process.platform+process.arch') -ne 'win32x64' -or $version -no
 $notice = "licenses/node-$version.txt"
 if (-not (Test-Path -LiteralPath $notice)) { throw "Add the matching Node.js distribution license as $notice." }
 if ((Get-AuthenticodeSignature -LiteralPath $node).Status -ne 'Valid') { throw 'Node.js signature verification failed.' }
+& .\webview.ps1
 & .\build-engine.ps1
 & $node build.mjs
 if ($LASTEXITCODE -ne 0) {throw 'Frontend build failed.'}
@@ -30,13 +31,19 @@ $entries = @(
 )
 $archive = [System.IO.Compression.ZipFile]::Open($payload, [System.IO.Compression.ZipArchiveMode]::Create)
 try {
+    foreach ($dll in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')) {
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $build $dll), $dll) | Out-Null
+    }
+    foreach ($license in @('webview2-license.txt','webview2-notice.txt')) {
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $build $license), "licenses/$license") | Out-Null
+    }
     foreach ($entry in $entries) {
         [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $PSScriptRoot $entry), $entry) | Out-Null
     }
     [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $node, 'node.exe') | Out-Null
 } finally { $archive.Dispose() }
 $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $compiler /nologo /target:winexe /optimize+ /platform:x64 /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /win32icon:public\icon.ico /resource:build\Orbit.zip,Orbit.zip /out:build\Orbit.exe Launcher.cs
+& $compiler /nologo /target:winexe /optimize+ /platform:x64 /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:build\Microsoft.Web.WebView2.Core.dll /reference:build\Microsoft.Web.WebView2.WinForms.dll /win32icon:public\icon.ico /resource:build\Orbit.zip,Orbit.zip /out:build\Orbit.exe Launcher.cs Desktop.cs
 if ($LASTEXITCODE -ne 0) {throw 'Orbit executable build failed.'}
 $target = Join-Path $PSScriptRoot 'Orbit.exe'
 Copy-Item -LiteralPath (Join-Path $build 'Orbit.exe') -Destination $target -Force

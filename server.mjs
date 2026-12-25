@@ -13,6 +13,15 @@ const root = import.meta.dirname,
 const host = '127.0.0.1:' + port,
   origin = 'http://' + host
 const store = process.env.ORBIT_HOME || join(process.env.LOCALAPPDATA, 'Orbit')
+const prefFile = join(store, 'preferences.json')
+const views = ['list', 'pets', 'office', 'space']
+const prefs = json(prefFile, {}) || {}
+let preferences = {
+  pins: Array.isArray(prefs.pins) ? prefs.pins : [],
+  hasPins: !!prefs.hasPins,
+  view: views.includes(prefs.view) ? prefs.view : 'list',
+  paused: prefs.paused === true,
+}
 const settings = join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json')
 const hook = {
   type: 'command',
@@ -123,9 +132,35 @@ async function api(b, res) {
     return {
       ...(state.revision === b.revision ? { revision } : state),
       night: savedNight(),
+      preferences,
       hook: connected(),
       problem,
     }
+  }
+  if (b.action === 'preferences') {
+    const { view, paused, pins } = b.patch
+    const next = { ...preferences }
+    if (view !== undefined) {
+      valid(views.includes(view))
+      next.view = view
+    }
+    if (paused !== undefined) {
+      valid(typeof paused === 'boolean')
+      next.paused = paused
+    }
+    if (pins !== undefined) {
+      valid(
+        Array.isArray(pins) &&
+          pins.length <= 5000 &&
+          pins.every((p) => typeof p === 'string' && p.length <= 1024),
+      )
+      next.pins = [...new Set(pins)]
+      next.hasPins = true
+    }
+    fs.writeFileSync(prefFile + '.tmp', JSON.stringify(next))
+    fs.renameSync(prefFile + '.tmp', prefFile)
+    preferences = next
+    return preferences
   }
   if (b.action === 'refresh') {
     worker.postMessage('scan')
@@ -135,7 +170,7 @@ async function api(b, res) {
     valid(Object.hasOwn(details, b.id), 'Session not found.')
     return details[b.id]
   }
-  if (b.action === 'night') return night(b,res)
+  if (b.action === 'night') return night(b, res)
   if (b.action === 'hook') {
     valid(
       connected() === (b.enable ? 'off' : 'on'),

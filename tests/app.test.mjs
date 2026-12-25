@@ -78,6 +78,19 @@ test('isolated app supports provider snapshots, limits, local-only requests and 
   assert.equal(v.sessions[1].parent, v.sessions[0].id)
   assert.equal(v.limits['my-local'][0].used, 52)
   assert.equal(v.limits.claude[0].used, 49)
+  assert.deepEqual(v.preferences, { pins: [], hasPins: false, view: 'list', paused: false })
+  const changePreferences = (patch) => api({ action: 'preferences', patch })
+  for (const view of ['office', 'pets', 'space', 'list']) {
+    const response = await changePreferences({ view })
+    assert.equal((await response.json()).view, view)
+  }
+  await changePreferences({ pins: ['project', 'project'], paused: true })
+  await changePreferences({ view: 'office' })
+  for (const patch of [{ view: 'unknown' }, { paused: 1 }, { pins: [{}] }])
+    assert.equal((await changePreferences(patch)).status, 400)
+  const expected = { view: 'office', paused: true, pins: ['project'], hasPins: true }
+  assert.deepEqual((await state()).preferences, expected)
+  assert.deepEqual(JSON.parse(fs.readFileSync(join(dir, 'preferences.json'))), expected)
   assert.equal(
     (await api({ action: 'detail', id: v.sessions[1].id }).then((r) => r.json())).events[0].title,
     'Done',

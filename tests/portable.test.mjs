@@ -85,6 +85,14 @@ test(
     const [, runtime, script] = statusLine.command.match(/^"([^"]+)" "([^"]+)"$/)
     assert(resolve(runtime).startsWith(home))
     assert(resolve(script).startsWith(home))
+    for (const asset of [
+      'Microsoft.Web.WebView2.Core.dll',
+      'Microsoft.Web.WebView2.WinForms.dll',
+      'WebView2Loader.dll',
+      'licenses/webview2-license.txt',
+    ])
+      assert(fs.statSync(resolve(runtime, '../' + asset)).size > 0, asset)
+    assert.equal(s.preferences.view, 'list')
     const engine = spawnSync(resolve(runtime, '../nightshift/bin/sleepytoken.exe'), ['--version'], {
       env,
       windowsHide: true,
